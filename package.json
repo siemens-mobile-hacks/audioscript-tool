@@ -1,0 +1,47 @@
+{
+	"name": "@sie-js/audioscript-tool",
+	"version": "0.0.1",
+	"type": "module",
+	"main": "dist/src/index.js",
+	"types": "dist/src/index.d.ts",
+	"exports": {
+		".": {
+			"source": "./src/index.ts",
+			"types": "./dist/src/index.d.ts",
+			"import": "./dist/src/index.js"
+		},
+		"./*": "./*"
+	},
+	"imports": {
+		"#src/*": {
+			"source": "./src/*",
+			"default": "./dist/src/*"
+		}
+	},
+	"scripts": {
+		"build": "tsc",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"watch": "tsc -w"
+	},
+	"author": "kirill.zhumarin@gmail.com",
+	"license": "MIT",
+	"description": "Library and CLI for Siemens Mobile Phones AudioScript.",
+	"repository": {
+		"url": "git+https://github.com/siemens-mobile-hacks/audioscript-tool.git"
+	},
+	"files": [
+		"./dist/src/**/*",
+		"!dist/src/**/*.test.*"
+	],
+	"engines": {
+		"node": ">=22.12.0"
+	},
+	"devDependencies": {
+		"@types/node": "^22.20.8",
+		"tsx": "^4.23.16",
+		"typescript": "^7.1.2",
+		"vitest": "^5.1.2"
+	},
+	"packageManager": "pnpm@12.25.1"
+}
