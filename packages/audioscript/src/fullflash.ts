@@ -1,3 +1,4 @@
+import { getDataWordCount } from '#src/bytecode/encode.js';
 import {
 	BRANCH_ITEMS_SHIFT,
 	BRANCH_LENGTH_MASK,
@@ -79,7 +80,7 @@ export function measureScript(words: Uint16Array, format: ScriptFormat): number 
 					const word = at(command);
 					const opcode = word >> WORD_OPCODE_SHIFT;
 					const count = word & WORD_COUNT_MASK;
-					const dataWords = (word & WORD_PACKED) != 0 ? (count + 1) >> 1 : count;
+					const dataWords = getDataWordCount(count, (word & WORD_PACKED) != 0);
 					if (opcode == Opcode.NoCmd) {
 						command++;
 						continue;

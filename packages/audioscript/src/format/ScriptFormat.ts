@@ -34,8 +34,8 @@ export interface ScriptFormat {
 	hasJTabBank: boolean;
 }
 
-// The format words: config versions that the firmware checks when it selects the script (CX75v25
-// audio_routing_select_script 0xA08D8FD4): DSPConf, a word it does not check, ASICConf, FunConf
+// The format words: config versions that audio_routing_select_script (CX75v25 a08d8fd4) checks:
+// DSPConf, a word it does not check, ASICConf, FunConf
 export interface FormatWords {
 	dspConf: number;
 	asicConf: number[];
@@ -45,7 +45,7 @@ export interface FormatWords {
 export const SCAL_WORDS = 12;
 export const FORMAT_WORDS = 4;
 
-// Entry points: the firmware messages that run them (EL71 audio_routing_source_start/stop)
+// Entry points: AudioRouting_MsgProc (EL71v45 a04b4872) runs each on a message
 const PMB8876_FORMAT: ScriptFormat = {
 	id: ScriptFormatId.PMB8876,
 	family: ScriptFamily.PMB8876,
@@ -66,8 +66,8 @@ const PMB8876_FORMAT: ScriptFormat = {
 	hasJTabBank: true,
 };
 
-// Entry points the firmware accepts: S65v58 0xA12886CC, CF75v23 0xA087CE6C; the messages that run word17 and word18
-// differ between models and their meaning is unknown
+// Entry points that audio_routing_get_entry (S65v58 a12886cc, CF75v23 a087ce6c) accepts; the messages that run
+// word17 and word18 differ between models and their meaning is unknown
 const PMB8875_FORMAT: ScriptFormat = {
 	id: ScriptFormatId.PMB8875,
 	family: ScriptFamily.PMB8875,
@@ -87,7 +87,7 @@ const PMB8875_FORMAT: ScriptFormat = {
 	hasJTabBank: false,
 };
 
-// CX75 and M75: one more entry point (CX75v25 0xA08D91D4) and the audio session executor
+// CX75 and M75: one more entry point, audio_routing_get_entry (CX75v25 a08d91d4), and the audio session executor
 const PMB8875_SESSION_FORMAT: ScriptFormat = {
 	...PMB8875_FORMAT,
 	id: ScriptFormatId.PMB8875_SESSION,
@@ -101,7 +101,7 @@ const PMB8875_1HWID_FORMAT: ScriptFormat = {
 	family: ScriptFamily.PMB8875,
 	hwidCount: 1,
 	headerWords: 0x16,
-	// S66v34 audio_routing_get_entry 0xA1021E34
+	// audio_routing_get_entry (S66v34 a1021e34)
 	entries: [
 		{ name: 'open', index: 0x0F },
 		{ name: 'close', index: 0x10 },

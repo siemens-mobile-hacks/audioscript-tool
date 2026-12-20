@@ -47,7 +47,7 @@ export function tokenize(source: string): Token[] {
 			const match = /^(0[xX][0-9A-Fa-f]+|0[bB][01]+|[0-9]+)/.exec(source.slice(position))!;
 			const text = match[0];
 			if (/[A-Za-z0-9_]/.test(source[position + text.length] ?? ''))
-				throw new SourceError(`invalid number`, line, start - lineStart + 1);
+				throw new SourceError('invalid number', line, start - lineStart + 1);
 			const value = /^0[bB]/.test(text) ? Number.parseInt(text.slice(2), 2) : Number(text);
 			push(TokenType.Number, text, start, value);
 			position += text.length;

@@ -2,8 +2,7 @@ import { formatHex } from '#src/bytecode/words.js';
 import { Opcode } from '#src/format/opcodes.js';
 import { ScriptFormat, ScriptFormatId } from '#src/format/ScriptFormat.js';
 
-// What the firmware executor does with a command: EL71 audio_routing_execute_command 0xA04B33E0,
-// CX75 audio_script_exec_cmd 0xA08282E4
+// What the executor of a variant does with a command
 export function describeEffect(variant: ExecutorVariant, opcode: number, args: number[]): string {
 	const a = (i: number) => formatHex(args[i] ?? 0);
 	const b = (i: number) => formatHex((args[i] ?? 0) & 0xFF, 2);
@@ -23,6 +22,8 @@ export function describeEffect(variant: ExecutorVariant, opcode: number, args: n
 			return `store filter coefficient set ${opcode} (10 words)`;
 		if (opcode == 0x0B)
 			return 'store filter coefficient set 11 (11 words)';
+		if (opcode == 0x0D || opcode == 0x0F)
+			return 'ignored';
 	}
 
 	switch (opcode) {
@@ -133,11 +134,11 @@ export enum Execution {
 }
 
 export enum ExecutorVariant {
-	// EL71 audio_routing_execute_command 0xA04B33E0
+	// audio_routing_execute_command (EL71v45 a04b33e0)
 	PMB8876 = 'PMB8876',
-	// The PMB8875_SESSION format, CX75 and M75: CX75 audio_script_exec_cmd 0xA08282E4, audio session commands
+	// The PMB8875_SESSION format, CX75 and M75, with audio session commands: audio_script_exec_cmd (CX75v25 a08282e4)
 	PMB8875_SESSION = 'PMB8875_SESSION',
-	// Other PMB8875 scripts: CF75 0xA07DE0F8
+	// Other PMB8875 scripts: audio_script_exec_cmd (CF75v23 a07de0f8)
 	PMB8875 = 'PMB8875',
 }
 

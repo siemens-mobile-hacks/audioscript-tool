@@ -51,7 +51,7 @@ function packArgs(args: number[], packed: boolean): number[] {
 	for (let i = 0; i < args.length; i += 2) {
 		const high = args[i];
 		const low = args[i + 1] ?? 0;
-		check(high >= 0 && high <= 0xFF && low >= 0 && low <= 0xFF, `packed argument does not fit a byte`);
+		check(high >= 0 && high <= 0xFF && low >= 0 && low <= 0xFF, 'packed argument does not fit a byte');
 		words.push(high << 8 | low);
 	}
 	return words;
@@ -199,10 +199,16 @@ export function getHeaderWords({ format, header }: Pick<Script, 'format' | 'head
 }
 
 // The script image: 16-bit little-endian words
-export function encodeScript(script: Script): Uint8Array {
+// Labels resolved to addresses and templates found by label, for encoding the items of a script one by one
+export interface ScriptEncodeContext extends EncodeContext {
+	addresses: Map<string, number>;
+}
+
+export function createEncodeContext(script: Script): ScriptEncodeContext {
 	const addresses = getItemAddresses(script);
-	const context: EncodeContext = {
+	return {
 		...createTemplateLookup(script.items),
+		addresses,
 		resolve(ref: Ref): number {
 			if (typeof ref == 'number')
 				return ref;
@@ -211,6 +217,10 @@ export function encodeScript(script: Script): Uint8Array {
 			return address;
 		},
 	};
+}
+
+export function encodeScript(script: Script): Uint8Array {
+	const context = createEncodeContext(script);
 
 	const words = getHeaderWords(script, context.resolve);
 	for (const item of script.items) {

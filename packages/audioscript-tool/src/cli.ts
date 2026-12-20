@@ -50,18 +50,25 @@ const OPTIONS = {
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values'];
 
+// A mistake in the command line: the message is followed by a pointer to --help
 class UsageError extends Error {
 }
+
+const NUMBER = /^(0x[0-9a-f]+|[0-9]+)$/i;
 
 function formatHex(value: number, digits = 4): string {
 	return `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`;
 }
 
 function parseNumber(text: string): number {
-	const value = Number(text);
-	if (!Number.isInteger(value))
-		throw new UsageError(`expected an integer, got ${text}`);
-	return value;
+	if (!NUMBER.test(text))
+		throw new UsageError(`expected a number, got '${text}'`);
+	return Number(text);
+}
+
+// A number, or a name the library resolves
+function parseNumberOrName(text: string): number | string {
+	return NUMBER.test(text) ? Number(text) : text;
 }
 
 function selectScript(flash: Uint8Array, values: Values): FoundScript {
@@ -100,8 +107,7 @@ function parseSelectors(assignments: string[] = []): SelectorValues {
 		const match = /^([^=]+)=(.+)$/.exec(assignment);
 		if (match == null)
 			throw new UsageError(`expected Selector=Value, got ${assignment}`);
-		const value = match[2];
-		selectors[match[1]] = /^(0x[0-9a-f]+|[0-9]+)$/i.test(value) ? Number(value) : value;
+		selectors[match[1]] = parseNumberOrName(match[2]);
 	}
 	return selectors;
 }
@@ -113,7 +119,7 @@ function formatWords(words: number[]): string {
 function describeScript(script: FoundScript): string {
 	return `${formatHex(script.address, 8)} ${script.format.family} format ${formatWords(script.formatWords)} ` +
 		`version ${formatHex(script.version)} ` +
-		`hwid ${script.hwids.map((hwid) => formatHex(hwid)).join('/')} mask ROM ${formatHex(script.maskRom)} ` +
+		`hwid ${formatWords(script.hwids)} mask ROM ${formatHex(script.maskRom)} ` +
 		`${formatHex(script.wordCount)} words${script.sizeFromTable ? '' : ' (walked)'}`;
 }
 
@@ -147,7 +153,7 @@ function main(argv: string[]): number {
 			const script = decodeScript(loadScript(arg(0, 'script'), values));
 			const { header, format } = script;
 			console.log(`${format.family} format ${formatWords(header.format)}, version ${formatHex(header.version)}, ` +
-				`hwid ${header.hwids.map((hwid) => formatHex(hwid)).join('/')}, mask ROM ${formatHex(header.maskRom)}`);
+				`hwid ${formatWords(header.hwids)}, mask ROM ${formatHex(header.maskRom)}`);
 			format.entries.forEach((entry, i) => {
 				const ref = header.entries[i];
 				console.log(`entry ${entry.name}: ${typeof ref == 'number' ? formatHex(ref) : ref}`);
@@ -185,8 +191,7 @@ function main(argv: string[]): number {
 			});
 			const entry = args[1] ?? 'open';
 			const calibration = values.calibration?.split(',').map(parseNumber);
-			const status = interpreter.run(/^(0x[0-9a-f]+|[0-9]+)$/i.test(entry) ? Number(entry) : entry,
-				{ selectors: parseSelectors(values.set), calibration });
+			const status = interpreter.run(parseNumberOrName(entry), { selectors: parseSelectors(values.set), calibration });
 			output(lines.join('\n') + '\n', values);
 			return status == 'error' ? 2 : 0;
 		}
@@ -202,5 +207,7 @@ try {
 	if (!(error instanceof Error))
 		throw error;
 	console.error(`error: ${error.message}`);
+	if (error instanceof UsageError)
+		console.error('see audioscript-tool --help');
 	process.exitCode = 1;
 }

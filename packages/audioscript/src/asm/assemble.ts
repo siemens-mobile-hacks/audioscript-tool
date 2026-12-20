@@ -2,7 +2,7 @@ import { Command, Item, NodeItem, Ref, Script, ScriptHeader } from '#src/bytecod
 import { findOpcode, isOpcodePacked, Opcode } from '#src/format/opcodes.js';
 import { findScriptFormat, getExtraHeaderIndexes, SCAL_WORDS, ScriptFormat } from '#src/format/ScriptFormat.js';
 import { findSelector } from '#src/format/selectors.js';
-import { Token, TokenStream, TokenType, tokenize } from '#src/asm/Lexer.js';
+import { Token, TokenStream, TokenType, tokenize } from '#src/asm/lexer.js';
 
 interface Flags {
 	packed?: boolean;
@@ -11,13 +11,13 @@ interface Flags {
 
 class Assembler {
 	private readonly tokens: TokenStream;
-	private format?: ScriptFormat;
+	// The layout that .format selects, and where .format is
+	private format?: { layout: ScriptFormat; token: Token };
 	private readonly header: Partial<ScriptHeader> = {};
 	private readonly entries = new Map<string, Ref>();
 	private readonly items: Item[] = [];
 	private node?: NodeItem;
 	private pendingLabel?: string;
-	private formatToken?: Token;
 	// Labels that calls, template calls and entry points name, checked once every item is known
 	private readonly references: { label: string; kind: Item['kind']; token: Token }[] = [];
 
@@ -76,7 +76,7 @@ class Assembler {
 		return flags;
 	}
 
-	private requireFormat(): ScriptFormat {
+	private requireFormat(): { layout: ScriptFormat; token: Token } {
 		if (this.format == null)
 			throw this.tokens.error('.format must come first');
 		return this.format;
@@ -95,17 +95,17 @@ class Assembler {
 			case 'format': {
 				const token = this.tokens.peek();
 				this.header.format = this.numberList();
-				this.format = findScriptFormat(this.header.format);
-				if (this.format == null)
+				const layout = findScriptFormat(this.header.format);
+				if (layout == null)
 					throw this.tokens.error(`.format ${this.header.format.join(', ')} matches no known format`, token);
-				this.formatToken = token;
+				this.format = { layout, token };
 				break;
 			}
 			case 'version':
 				this.header.version = this.tokens.expectNumber();
 				break;
 			case 'hwid':
-				this.header.hwids = this.headerList(name, this.requireFormat().hwidCount);
+				this.header.hwids = this.headerList(name, this.requireFormat().layout.hwidCount);
 				break;
 			case 'mask_rom':
 				this.header.maskRom = this.tokens.expectNumber();
@@ -114,11 +114,11 @@ class Assembler {
 				this.header.scal = this.headerList(name, SCAL_WORDS);
 				break;
 			case 'extra':
-				this.header.extra = this.headerList(name, getExtraHeaderIndexes(this.requireFormat()).length);
+				this.header.extra = this.headerList(name, getExtraHeaderIndexes(this.requireFormat().layout).length);
 				break;
 			case 'entry': {
 				const token = this.tokens.expect(TokenType.Identifier);
-				if (!this.requireFormat().entries.some((entry) => entry.name == token.text))
+				if (!this.requireFormat().layout.entries.some((entry) => entry.name == token.text))
 					throw this.tokens.error(`unknown entry ${token.text}`, token);
 				this.tokens.expect(TokenType.Punct, ',');
 				this.entries.set(token.text, this.ref());
@@ -161,7 +161,7 @@ class Assembler {
 			case 'node': {
 				const token = this.tokens.peek();
 				const selector = this.tokens.is(TokenType.Number) ? this.tokens.expectNumber() :
-					findSelector(this.requireFormat().selectors, this.tokens.expect(TokenType.Identifier).text);
+					findSelector(this.requireFormat().layout.selectors, this.tokens.expect(TokenType.Identifier).text);
 				if (selector == null)
 					throw this.tokens.error(`unknown selector ${token.text}`, token);
 				this.node = this.labelled({ kind: 'node', label: '', selector, branches: [] });
@@ -228,9 +228,8 @@ class Assembler {
 				throw this.tokens.error('a label must precede .node, .template or .word');
 			this.endOfLine();
 		}
-		const format = this.requireFormat();
 		// What the header lacks is reported at .format, where it starts
-		const formatToken = this.formatToken!;
+		const { layout: format, token: formatToken } = this.requireFormat();
 		const missing = (message: string) => this.tokens.error(message, formatToken);
 		const { version, hwids, maskRom, scal, format: formatWords, extra } = this.header;
 		if (version == null || hwids == null || maskRom == null || scal == null || formatWords == null)

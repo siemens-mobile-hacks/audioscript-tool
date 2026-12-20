@@ -12,13 +12,20 @@ Siemens SGOLD (PMB8875) and NewSGOLD (PMB8876) firmware configures the PASIC and
 | `audio_routing_interpret` | a051201e | a08dadc8 | | | a10237b8 |
 | `audio_routing_interpret_commands` | a051137e | a08d9c94 | a087d928 | | |
 | `audio_routing_select_branch` | a0511f8a | a08dacdc | | | a1023a70 |
-| `audio_routing_execute_command`, `audio_script_exec_cmd` | a04b33e0 | a08282e4 | a07de0f8 | | |
+| `audio_routing_decode_args` | a05110e6 | | | | |
+| `audio_routing_get_override_positions` | a05112f2 | | | | |
+| `audio_routing_expand_template` | a05111a0 | | | | |
+| `audio_routing_get_volume` | a0510d5c | | | | |
+| `audio_routing_execute_command` | a04b33e0 | | | | |
+| `audio_script_exec_cmd` | | a08282e4 | a07de0f8 | | |
+| `dsp_update_afe_register` | a07fe9d8 | | | | |
 | `audio_routing_get_command_name` | a0510e0a | | | | |
 | `audio_routing_make_script_info_trace` | a04b42d0 | | | | |
+| Selector name table (data) | a0511688 | a08d9ff8 | | | |
 
 ## How does a script name its format?
 
-Four header words, the format words, select the layout; the script carries no other format name. They are config versions: `audio_routing_select_script` (CX75v25 a08d8fd4, CF75v23 a087cc6c) checks `DSPConf`, `ASICConf` and `FunConf` by name and skips the second word, and the script info lists them as `FunConf.ASICConf.DSPConf.x`. EL71 checks the same positions without names. `FunConf` alone tells the PMB8875 layouts apart, and they differ in their entry points, so it probably versions the set of script functions.
+Four header words, the format words, select the layout; the script carries no other format name. They are config versions: `audio_routing_select_script` checks `DSPConf`, `ASICConf` and `FunConf` by name and skips the second word, and the script info lists them as `FunConf.ASICConf.DSPConf.x`. EL71 checks the same positions without names. `FunConf` alone tells the PMB8875 layouts apart, and they differ in their entry points, so it probably versions the set of script functions.
 
 | Format words | Layout in the code | Scripts | Header words | HWIDs | Entry points | Selectors |
 |---|---|---|---:|---:|---|---:|
@@ -31,7 +38,7 @@ The header is word 0 version, then the HWIDs, the DSP mask ROM, twelve `DSetScal
 
 ## Which entry points are there?
 
-An entry point is a header word that `audio_routing_get_entry` accepts; `AudioRouting_MsgProc` runs each on a message. The table above lists them. Every firmware at hand accepts the same set as its layout: EL71v45, E71v45, C81v51, S68v52, S75v52 and SL75v52 for PMB8876; CX75v25 and M75v25 for `PMB8875_SESSION`; CF75v23, S65v58, C65v56, C72v22, CX70v56, SK65v50 and SL65v53 for `PMB8875`; S66v34 for `PMB8875_1HWID`.
+An entry point is a header word that `audio_routing_get_entry` accepts; `AudioRouting_MsgProc` runs each on a message. Every firmware at hand accepts the same set as its layout: EL71v45, E71v45, C81v51, S68v52, S75v52 and SL75v52 for PMB8876; CX75v25 and M75v25 for `PMB8875_SESSION`; CF75v23, S65v58, C65v56, C72v22, CX70v56, SK65v50 and SL65v53 for `PMB8875`; S66v34 for `PMB8875_1HWID`.
 
 The messages that run the entries after the format words differ between models, so these entries are named after their word (`word15`, `word17`, `word18`, `word19`):
 
@@ -41,13 +48,13 @@ The messages that run the entries after the format words differ between models, 
 | CX75 | 2 → `0x19`, 3 → `0x17`, `0x18` → `0x18` |
 | S66 | 2 → `0x15` |
 
-PMB8876 also runs script word 1000 on message `0x1657`. In every known script that word lies inside a node and names no node.
+PMB8876 also runs script word 1000 (`0x3E8`) on message `0x1657`. In every known script that word lies inside a node and names no node.
 
 ## How long is a script?
 
 The firmware size table gives the length in words. In PMB8876 scripts it counts one word after the last node that nothing reaches, `0xB71F` in every known script; it is not a sum, XOR or CRC of the script and its meaning is unknown. PMB8875 scripts end with the last argument of their last command.
 
-The firmware computes a CRC16 of the whole script (poly `0x8408` reflected, init `0xFFFF`) only for trace message `0x8D` and never checks it: `audio_routing_make_script_info_trace` (EL71v45 a04b42d0).
+The firmware computes a CRC16 of the whole script (poly `0x8408` reflected, init `0xFFFF`) only for trace message `0x8D` in `audio_routing_make_script_info_trace`, and never checks it.
 
 ## How are nodes and commands encoded?
 
@@ -61,7 +68,7 @@ In every known script PASIC commands (`0x11..0x1F`) are packed and all others ar
 
 ## How does the interpreter run a script?
 
-It keeps the word index, the item counter and item limit of the current branch, and a call stack of those three. The firmware enters a script only at an entry point and goes on only through `CallSubC` and `CallFunT`; its other calls of `audio_routing_interpret` resume a suspended run.
+As the interpreters of EL71v45 and CX75v25 do, it keeps the word index, the item counter and item limit of the current branch, and a call stack of those three. The firmware enters a script only at an entry point and goes on only through `CallSubC` and `CallFunT`; its other calls of `audio_routing_interpret` resume a suspended run.
 
 - Selecting a branch: the firmware faults only when the selector value is above the branch count; a value equal to it reads the word after the last branch as a branch header.
 - PMB8875 remembers the node of selectors 14 and 15 (volume). S66, which has no volume entry, reruns that node on its volume message.
@@ -77,6 +84,8 @@ It keeps the word index, the item counter and item limit of the current branch, 
 |---|---|---|---|
 | `01..0B` filter sets | reject | store | reject |
 | `0C` PostFilt, `0E` SetVol | reject | audio session, suspend | reject |
+| `0D`, `0F` | reject | ignored | reject |
+| `11` ASetAmpG path 0 | store the gain, set it only for code `0x39` | as PMB8876 | as PMB8876 |
 | `11..1F` PASIC | execute | execute | execute |
 | `21..25`, `28..2D` DSP | execute | execute | execute |
 | `2E`, `2F` DSP 50, 49 | execute | reject | reject |
@@ -150,10 +159,10 @@ const uint16_t data_0f69[] = { 0x0A14, 0x0403 }; /* words no node or template co
 
 ## What does the assembly look like?
 
-`disasm` and `asm` use an assembly that maps one-to-one to the words; only branch lengths and item counts are computed. `disasm --listing` adds the address and encoded words of every line as a comment, and the listing still assembles.
+`disassemble` and `assemble` use an assembly that maps one-to-one to the words; only branch lengths and item counts are computed. `disassemble(script, { listing: true })` adds the address and encoded words of every line as a comment, and the listing still assembles.
 
 ## What about code that no entry point reaches?
 
-In every known script the walk from the entry points decodes everything it reaches, and every call and entry point it meets goes to a decoded node. It still leaves 556 nodes and templates in all, dead code the firmware never runs. No call or entry point of the reached code names them. The 147 words of reached code or header that equal the address of one are command words (123, such as `ACtrlPPAm` `0x2483` in SL75 and node word `0x0212` in x65), `DConfJTab`, `DConf2S` and `ASetAmpG` arguments (18) and `DSetScal` header word 6 (6).
+In every known script the walk from the entry points decodes everything it reaches, and every call and entry point it meets goes to a decoded node. It still leaves nodes and templates that no call or entry point of the reached code names: dead code the firmware never runs. A word of reached code or header that equals the address of one is a command word (such as `ACtrlPPAm` `0x2483` in SL75 and node word `0x0212` in x65), a `DConfJTab`, `DConf2S` or `ASetAmpG` argument, or `DSetScal` header word 6.
 
 The decoder finds these nodes and templates by sweeping the gaps. It takes such a node together with the unknown nodes it calls and the unknown templates it uses, and only when all of them decode, re-encode to the same words and fit in free words without overlapping, every node has a branch, and every new template has holes, a known opcode with its argument count and canonical flags. Words that do not decode stay data; in the known scripts that is only the trailing word of PMB8876.

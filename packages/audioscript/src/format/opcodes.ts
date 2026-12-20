@@ -52,7 +52,7 @@ export enum Opcode {
 
 export const OPCODE_MAX = 0x3F;
 
-// Names of the firmware name tables (audio_routing_get_command_name), the rest from the executors
+// Names of the firmware name tables, audio_routing_get_command_name (EL71v45 a0510e0a); the rest from the executors
 const NAMES = new Map<number, string>();
 for (const [name, value] of Object.entries(Opcode)) {
 	if (typeof value == 'number')
@@ -138,4 +138,14 @@ export function getOpcodeParams(family: ScriptFamily, opcode: number): string[] 
 	if (opcode == Opcode.NoCmd)
 		return [];
 	return PARAMS.get(opcode);
+}
+
+// A command word as the known scripts encode it: the default packing of the opcode, the absolute bit only on DConfJTab
+// and the argument count of the opcode
+export function isCanonicalCommand(family: ScriptFamily, opcode: number, count: number, packed: boolean,
+	absolute: boolean): boolean {
+	if (packed != isOpcodePacked(opcode) || absolute && opcode != Opcode.DConfJTab)
+		return false;
+	const params = getOpcodeParams(family, opcode);
+	return params == null ? count > 0 : params.length == count;
 }

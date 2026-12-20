@@ -1,4 +1,4 @@
-import { Command, DataItem, getTemplateHoles, Item, NodeItem, Ref, Script, ScriptHeader, TemplateItem } from '#src/bytecode/Script.js';
+import { Command, DataItem, getTemplateHoles, isCanonicalTemplate, Item, NodeItem, Ref, Script, ScriptHeader, TemplateItem } from '#src/bytecode/Script.js';
 import { encodeNode, encodeTemplate, getDataWordCount } from '#src/bytecode/encode.js';
 import {
 	BRANCH_ITEMS_SHIFT,
@@ -9,7 +9,7 @@ import {
 	WORD_PACKED,
 	wordsFromBytes,
 } from '#src/bytecode/words.js';
-import { getOpcodeParams, isOpcodeNamed, isOpcodePacked, Opcode } from '#src/format/opcodes.js';
+import { isOpcodeNamed, Opcode } from '#src/format/opcodes.js';
 import {
 	detectScriptFormat,
 	getExtraHeaderIndexes,
@@ -71,6 +71,9 @@ function tryEncode(encode: () => number[]): number[] | undefined {
 	}
 }
 
+// Start address and size in words
+type Range = [number, number];
+
 class Decoder {
 	private readonly owners: (number | undefined)[];
 	private readonly items = new Map<number, Item>();
@@ -85,6 +88,12 @@ class Decoder {
 				return false;
 		}
 		return true;
+	}
+
+	// Every range lies in free words and overlaps no other
+	private fitsFree(ranges: Range[]): boolean {
+		return ranges.every(([start, size], i) => this.isFree(start, size) &&
+			ranges.every(([other, otherSize], j) => i == j || start + size <= other || other + otherSize <= start));
 	}
 
 	private claim(address: number, size: number, item: Item): void {
@@ -223,15 +232,9 @@ class Decoder {
 		if (parsed == null || !this.isFree(address, parsed.size))
 			return undefined;
 		// New templates must not overlap the node, each other or anything claimed
-		const ranges: [number, number][] = [[address, address + parsed.size]];
-		for (const template of parsed.templates) {
-			if (this.items.has(template.address))
-				continue;
-			const range: [number, number] = [template.address, template.address + template.size];
-			if (!this.isFree(range[0], template.size) || ranges.some(([start, end]) => range[0] < end && start < range[1]))
-				return undefined;
-			ranges.push(range);
-		}
+		const templates = parsed.templates.filter((template) => !this.items.has(template.address));
+		if (!this.fitsFree([[address, parsed.size], ...templates.map((template): Range => [template.address, template.size])]))
+			return undefined;
 		this.claim(address, parsed.size, parsed.node);
 		for (const template of parsed.templates) {
 			if (!this.items.has(template.address))
@@ -275,13 +278,10 @@ class Decoder {
 			pending.push(...parsed.subs);
 		}
 		const ranges = [
-			...[...nodes.entries()].map(([address, parsed]) => [address, parsed.size]),
-			...[...templates.values()].map((template) => [template.address, template.size]),
+			...[...nodes.entries()].map(([address, parsed]): Range => [address, parsed.size]),
+			...[...templates.values()].map((template): Range => [template.address, template.size]),
 		];
-		if (ranges.some(([address, size]) => !this.isFree(address, size)))
-			return undefined;
-		if (ranges.some(([start, size], i) => ranges.some(([other, otherSize], j) =>
-			i != j && start < other + otherSize && other < start + size)))
+		if (!this.fitsFree(ranges))
 			return undefined;
 		for (const [address, parsed] of nodes)
 			this.claim(address, parsed.size, parsed.node);
@@ -307,13 +307,10 @@ class Decoder {
 		}
 	}
 
-	// A template nothing calls must look like one the firmware runs: holes, a known opcode with its argument count
-	// and canonical flags
+	// A template nothing calls must look like one the firmware runs: holes and a known, canonical command
 	private isPlausibleTemplate(template: TemplateItem): boolean {
-		const { opcode, args, absolute } = template;
-		const params = getOpcodeParams(this.format.family, opcode);
-		return args.includes(undefined) && isOpcodeNamed(opcode) && !isOpcodePacked(opcode) &&
-			(!absolute || opcode == Opcode.DConfJTab) && (params == null || params.length == args.length);
+		return template.args.includes(undefined) && isOpcodeNamed(template.opcode) &&
+			isCanonicalTemplate(this.format.family, template);
 	}
 
 	// Templates nothing calls
@@ -378,12 +375,12 @@ class Decoder {
 }
 
 // A script image: 16-bit little-endian words
-export function decodeScript(data: Uint8Array, format?: ScriptFormat): Script {
+export function decodeScript(data: Uint8Array): Script {
 	if (data.length % 2 != 0)
 		throw new Error('a script is 16-bit words: odd number of bytes');
 	const words = wordsFromBytes(data);
-	const detected = format ?? detectScriptFormat(words);
-	if (detected == null)
+	const format = detectScriptFormat(words);
+	if (format == null)
 		throw new Error('not an audio script');
-	return new Decoder(words, detected).decode();
+	return new Decoder(words, format).decode();
 }

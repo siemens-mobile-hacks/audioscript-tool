@@ -1,10 +1,10 @@
 import { Command, Item, Ref, Script } from '#src/bytecode/Script.js';
 import {
-	createTemplateLookup,
+	createEncodeContext,
 	EncodeContext,
 	encodeCommand,
 	encodeTemplate,
-	getItemAddresses,
+	ScriptEncodeContext,
 } from '#src/bytecode/encode.js';
 import { BRANCH_ITEMS_SHIFT, formatHex, WORD_OPCODE_SHIFT } from '#src/bytecode/words.js';
 import { getOpcodeName, isOpcodePacked, Opcode } from '#src/format/opcodes.js';
@@ -113,6 +113,11 @@ function renderLine(line: Line, listing: boolean): string {
 	return `${line.text}${padding}; ${hex(line.listing.address)}: ${line.listing.words.map(hex).join(' ')}`;
 }
 
+// The lines of one item without its label line
+export function disassembleItem(script: Script, item: Item, context: ScriptEncodeContext): string[] {
+	return formatItem(item, context.addresses.get(item.label)!, script.format.selectors, context).slice(1).map((line) => line.text);
+}
+
 export function disassemble(script: Script, options: DisassembleOptions = {}): string {
 	const { format, header } = script;
 	const hex = (values: number[]) => values.map((value) => formatHex(value)).join(', ');
@@ -126,14 +131,10 @@ export function disassemble(script: Script, options: DisassembleOptions = {}): s
 	if (header.extra.length > 0)
 		lines.push(`.extra ${hex(header.extra)}`);
 	lines.push(...format.entries.map((entry, i) => `.entry ${entry.name}, ${formatRef(header.entries[i])}`));
-	const addresses = getItemAddresses(script);
-	const context: EncodeContext = {
-		...createTemplateLookup(script.items),
-		resolve: (ref) => typeof ref == 'number' ? ref : addresses.get(ref)!,
-	};
+	const context = createEncodeContext(script);
 	for (const item of script.items) {
 		lines.push('');
-		for (const line of formatItem(item, addresses.get(item.label)!, format.selectors, context))
+		for (const line of formatItem(item, context.addresses.get(item.label)!, format.selectors, context))
 			lines.push(renderLine(line, options.listing ?? false));
 	}
 	return lines.join('\n') + '\n';

@@ -7,7 +7,7 @@ function steps(count: number): string[] {
 	return Array.from({ length: count }, (_, i) => `Step${i}`);
 }
 
-// Names of the firmware state tables: EL71 0xA0511688, CX75 0xA08D9FF8
+// Names of the firmware state tables (EL71v45 a0511688, CX75v25 a08d9ff8)
 export const PMB8876_SELECTORS: Selector[] = [
 	{ name: 'Indep', values: [] },
 	{ name: 'TestMode', values: ['None', 'Mic', 'Speaker', 'Receiver', 'MicLs'] },

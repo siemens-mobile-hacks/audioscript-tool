@@ -40,7 +40,6 @@ export type TraceEvent =
 	| { type: 'error'; pc: number; message: string };
 
 export interface InterpreterOptions {
-	format?: ScriptFormat;
 	trace?: (event: TraceEvent) => void;
 	// Continue after WaitMS and ExtLSMic as the firmware does once the message is handled
 	autoResume?: boolean;
@@ -69,8 +68,8 @@ const ARGS_MAX = 32;
 class ScriptFault extends Error {
 }
 
-// Runs a script word by word as the firmware interpreter does (EL71 audio_routing_interpret 0xA051201E,
-// audio_routing_interpret_commands 0xA051137E; CX75 0xA08DADC8, 0xA08D9C94), quirks included
+// Runs a script word by word as the firmware interpreter does, quirks included: audio_routing_interpret (EL71v45
+// a051201e, CX75v25 a08dadc8), audio_routing_interpret_commands (EL71v45 a051137e, CX75v25 a08d9c94)
 export class Interpreter {
 	readonly format: ScriptFormat;
 	readonly executor: ExecutorVariant;
@@ -79,6 +78,7 @@ export class Interpreter {
 	// Firmware globals that survive between runs
 	readonly jtabCounters = new Uint16Array(8);
 	jtabBank = 0;
+	// The node of selector 14 or 15 that PMB8875 remembers; S66 reruns it on its volume message: run(volumeNode)
 	volumeNode?: number;
 
 	// Selector numbers take 7 bits of the node word
@@ -99,7 +99,7 @@ export class Interpreter {
 	constructor(data: Uint8Array, private readonly options: InterpreterOptions = {}) {
 		const words = wordsFromBytes(data);
 		this.words = words;
-		const format = options.format ?? detectScriptFormat(words);
+		const format = detectScriptFormat(words);
 		if (format == null)
 			throw new Error('not an audio script');
 		this.format = format;
@@ -116,7 +116,7 @@ export class Interpreter {
 	setContext(context: InterpreterContext): void {
 		this.selectors.fill(0);
 		for (const [name, value] of Object.entries(context.selectors ?? {})) {
-			const selector = /^[0-9]+$/.test(name) ? Number(name) : findSelector(this.format.selectors, name);
+			const selector = /^(0x[0-9a-f]+|[0-9]+)$/i.test(name) ? Number(name) : findSelector(this.format.selectors, name);
 			if (selector == null || selector >= this.selectors.length)
 				throw new Error(`unknown selector ${name}`);
 			const index = typeof value == 'number' ? value : findSelectorValue(this.format.selectors[selector], value);
@@ -126,7 +126,10 @@ export class Interpreter {
 				throw new Error(`value ${value} of ${name} out of range`);
 			this.selectors[selector] = index;
 		}
-		this.calibration = context.calibration;
+		const calibration = context.calibration;
+		if (calibration != null && (calibration.length != 4 || calibration.some((word) => !Number.isInteger(word) || word < 0 || word > 0xFFFF)))
+			throw new Error('the calibration is four words: set 0 words 0-1, set 1 words 2-3');
+		this.calibration = calibration;
 	}
 
 	// Run an entry point (by name) or a node (by address) until it ends, exits or suspends
@@ -192,7 +195,7 @@ export class Interpreter {
 		return this.stack.length;
 	}
 
-	// audio_routing_interpret
+	// audio_routing_interpret (EL71v45 a051201e)
 	private interpret(resuming: boolean): boolean {
 		let select = !resuming;
 		do {
@@ -206,7 +209,7 @@ export class Interpreter {
 		return false;
 	}
 
-	// audio_routing_select_branch
+	// audio_routing_select_branch (EL71v45 a0511f8a)
 	private selectBranch(): void {
 		const node = this.pc;
 		const word = this.word(node);
@@ -240,7 +243,7 @@ export class Interpreter {
 		}
 	}
 
-	// audio_routing_interpret_commands; true when a command suspends the script
+	// audio_routing_interpret_commands (EL71v45 a051137e); true when a command suspends the script
 	private interpretCommands(): boolean {
 		do {
 			const pc = this.pc;
@@ -295,7 +298,7 @@ export class Interpreter {
 	private postProcess(pc: number, opcode: number, absolute: boolean, count: number, template?: number): boolean {
 		let negate = false;
 		if (opcode == Opcode.DSetScal) {
-			this.getScal(this.args[0]);
+			this.getScal(pc, this.args[0]);
 		} else if (opcode == Opcode.DConfJTab && this.format.hasJTabBank) {
 			this.args[1] = this.args[1] + this.jtabBank;
 			negate = absolute;
@@ -319,7 +322,7 @@ export class Interpreter {
 		return count;
 	}
 
-	// audio_routing_execute_command; true when the command suspends the script
+	// audio_routing_execute_command (EL71v45 a04b33e0); true when the command suspends the script
 	private execute(pc: number, opcode: number, count: number, negate: boolean, template?: number): boolean {
 		if (opcode == Opcode.DConfJTab && negate)
 			this.args[0] = -this.args[0] & 0xFFFF;
@@ -339,7 +342,7 @@ export class Interpreter {
 		}
 	}
 
-	// audio_routing_decode_args
+	// audio_routing_decode_args (EL71v45 a05110e6)
 	private decodeArgs(opcode: number, source: number, count: number, packed: boolean, absolute: boolean,
 		read: (index: number) => number = (index) => this.word(index)): void {
 		const args = this.args;
@@ -369,7 +372,7 @@ export class Interpreter {
 			args[i] = read(source + i);
 	}
 
-	// audio_routing_get_override_positions: low mask word first, the list is zero-filled
+	// audio_routing_get_override_positions (EL71v45 a05112f2): low mask word first, the list is zero-filled
 	private getOverridePositions(template: number): { list: number[]; count: number } {
 		const list = new Array<number>(32).fill(0);
 		let count = 0;
@@ -386,7 +389,7 @@ export class Interpreter {
 		return { list, count };
 	}
 
-	// audio_routing_expand_template: merges template words and call words, then decodes the arguments
+	// audio_routing_expand_template (EL71v45 a05111a0): merges template words and call words, then decodes the arguments
 	private expandTemplate(header: number, call: number, positions: number[], packed: boolean, absolute: boolean): number {
 		const word = this.word(header);
 		const count = word & WORD_COUNT_MASK;
@@ -426,21 +429,21 @@ export class Interpreter {
 		return opcode;
 	}
 
-	// audio_routing_get_volume
-	private getScal(set: number): void {
+	// audio_routing_get_volume (EL71v45 a0510d5c)
+	private getScal(pc: number, set: number): void {
 		const args = this.args;
 		const words = this.words;
 		const base = getScalIndex(this.format) + set * 6;
 		const calibration = this.calibration;
 		if (set > 1)
-			this.fault('error', { type: 'error', pc: this.pc, message: `DSetScal set ${set}` });
+			this.fault('error', { type: 'error', pc, message: `DSetScal set ${set}` });
 		if (calibration == null) {
 			args[0] = words[base];
 			args[1] = words[base + 1];
 			return;
 		}
-		args[0] = calibration[set * 2] ?? 0;
-		args[1] = calibration[set * 2 + 1] ?? 0;
+		args[0] = calibration[set * 2];
+		args[1] = calibration[set * 2 + 1];
 		// Set 1 checks words 2-3 of the buffer instead of 0-1, as the firmware does
 		const checked = set == 0 ? 0 : 2;
 		if (args[checked] < words[base + 2] || words[base + 4] < args[checked])

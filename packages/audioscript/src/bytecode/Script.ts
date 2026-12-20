@@ -1,4 +1,5 @@
-import { ScriptFormat } from '#src/format/ScriptFormat.js';
+import { isCanonicalCommand, Opcode } from '#src/format/opcodes.js';
+import { ScriptFamily, ScriptFormat } from '#src/format/ScriptFormat.js';
 
 // A reference to an item by label, or a raw word when no item starts at the address
 export type Ref = string | number;
@@ -75,4 +76,11 @@ export interface Script {
 
 export function getTemplateHoles(template: TemplateItem): number {
 	return template.args.filter((arg) => arg == null).length;
+}
+
+// A template as the known scripts encode it: an unpacked command with canonical flags
+export function isCanonicalTemplate(family: ScriptFamily, template: TemplateItem): boolean {
+	return template.opcode != Opcode.NoCmd &&
+		isCanonicalCommand(family, template.opcode, template.args.length, template.packed, template.absolute) &&
+		!template.packed;
 }

@@ -28,4 +28,6 @@ interpreter.run('open', { selectors: { Action: 'PlaySpk', Volume: 15 } });
 const scripts = findScripts(new Uint8Array(readFileSync('FF.bin')));
 ```
 
+`findScripts` finds a script by its format words, sane `DSetScal` limits and a DSP mask ROM of `0x602`, `0x605`, `0x800` or `0x801`; a script with another mask ROM is not found.
+
 Compiler and assembler errors are `SourceError`s with a line and column.

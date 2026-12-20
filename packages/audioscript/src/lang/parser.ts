@@ -8,7 +8,7 @@ const BINARY_LEVELS = [['|'], ['^'], ['&'], ['<<', '>>'], ['+', '-'], ['*', '/',
 const UNARY = new Set(['-', '+', '~', '!']);
 export const TYPE_NAMES = new Set(['void', 'uint8_t', 'uint16_t', 'uint32_t', 'int', 'unsigned']);
 
-export class Parser {
+class Parser {
 	private position = 0;
 
 	constructor(private readonly tokens: CToken[]) {
@@ -195,7 +195,7 @@ export class Parser {
 		const body: Stmt[] = [];
 		while (!this.accept('}')) {
 			if (this.peek().type == CTokenType.End)
-				throw this.error(`expected '}'`);
+				throw this.error('expected \'}\'');
 			body.push(this.statement());
 		}
 		return body;

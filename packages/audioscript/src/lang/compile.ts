@@ -260,7 +260,7 @@ class Compiler {
 				const expr = value.expr;
 				if (expr.kind == 'ident' && !this.constants.has(expr.name)) {
 					const target = this.functions.get(expr.name);
-					if (target == null || target.params.length > 0 || target.isInline)
+					if (target == null || target.isInline)
 						fail(`${expr.name} is not a script function`, expr.loc);
 					entries[field.slot] = expr.name;
 				} else {
