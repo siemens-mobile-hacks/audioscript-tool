@@ -20,7 +20,8 @@
 		"./dist/**/*"
 	],
 	"dependencies": {
-		"@sie-js/audioscript": "workspace:^"
+		"@sie-js/audioscript": "workspace:^",
+		"commander": "^15.1.0"
 	},
 	"engines": {
 		"node": ">=22.12.0"

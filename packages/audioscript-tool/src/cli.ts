@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
-import { parseArgs, ParseArgsConfig } from 'node:util';
+import { Command, InvalidArgumentError, Option } from 'commander';
 import {
 	assemble,
 	compile,
@@ -16,53 +16,23 @@ import {
 	type SelectorValues,
 } from '@sie-js/audioscript';
 
-const USAGE = `usage: audioscript-tool <command> [options]
+// Where a command takes its script from: a raw script, or a fullflash and the script in it
+interface ScriptOptions {
+	input?: string;
+	fullflash?: string;
+	offset?: number;
+	hwid?: number;
+}
 
-commands:
-  list <fullflash>                      list the audio scripts of a fullflash
-  export <fullflash> <output.bin>       extract a script (--offset, --hwid select one)
-  info <script>                         print the header
-  disasm <script> [-o out.asm]          disassemble (--listing adds addresses and words)
-  asm <input.asm> -o <out.bin>          assemble
-  decompile <script> [-o out.c]         decompile to C-like source
-      --no-entry-names                  keep sub_XXXX for the nodes of entry points
-  compile <input.c> -o <out.bin>        compile C-like source
-  run <script> [entry]                  interpret an entry point (default open) and trace every command
-      -s, --set <Selector=Value>        set a selector, by name or index (repeatable)
-      --calibration <a,b,c,d>           EELITE DSetScal calibration words
-      --no-resume                       stop at the first WaitMS or ExtLSMic
-
-<script> is a raw script, or a fullflash with -f (--offset, --hwid select the script).
-Numbers take 0x for hex.`;
-
-const OPTIONS = {
-	output: { type: 'string', short: 'o' },
-	fullflash: { type: 'boolean', short: 'f' },
-	offset: { type: 'string' },
-	hwid: { type: 'string' },
-	set: { type: 'string', short: 's', multiple: true },
-	calibration: { type: 'string' },
-	'no-resume': { type: 'boolean' },
-	'no-entry-names': { type: 'boolean' },
-	listing: { type: 'boolean' },
-	help: { type: 'boolean', short: 'h' },
-} satisfies ParseArgsConfig['options'];
-
-type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values'];
-
-// A mistake in the command line: the message is followed by a pointer to --help
-class UsageError extends Error {
+interface OutputOptions {
+	output?: string;
 }
 
 const NUMBER = /^(0x[0-9a-f]+|[0-9]+)$/i;
 
-function formatHex(value: number, digits = 4): string {
-	return `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`;
-}
-
 function parseNumber(text: string): number {
 	if (!NUMBER.test(text))
-		throw new UsageError(`expected a number, got '${text}'`);
+		throw new InvalidArgumentError('expected a number, 0x for hex');
 	return Number(text);
 }
 
@@ -71,45 +41,16 @@ function parseNumberOrName(text: string): number | string {
 	return NUMBER.test(text) ? Number(text) : text;
 }
 
-function selectScript(flash: Uint8Array, values: Values): FoundScript {
-	let scripts = findScripts(flash);
-	if (values.offset != null) {
-		const offset = parseNumber(values.offset);
-		scripts = scripts.filter((script) => script.offset == offset || script.address == offset);
-	}
-	if (values.hwid != null) {
-		const hwid = parseNumber(values.hwid);
-		scripts = scripts.filter((script) => script.hwids.includes(hwid));
-	}
-	if (scripts.length != 1)
-		throw new UsageError(`${scripts.length} scripts match, select one with --offset or --hwid`);
-	return scripts[0];
+function parseCalibration(text: string): number[] {
+	return text.split(',').map(parseNumber);
 }
 
-function loadScript(path: string, values: Values): Uint8Array {
-	const data = readFileSync(path);
-	return values.fullflash ? extractScript(data, selectScript(data, values)) : data;
+function collect(value: string, previous: string[]): string[] {
+	return [...previous, value];
 }
 
-function output(text: string | Uint8Array, values: Values, required = false): void {
-	if (values.output != null) {
-		writeFileSync(values.output, text);
-	} else if (required) {
-		throw new UsageError('-o is required');
-	} else {
-		process.stdout.write(text);
-	}
-}
-
-function parseSelectors(assignments: string[] = []): SelectorValues {
-	const selectors: SelectorValues = {};
-	for (const assignment of assignments) {
-		const match = /^([^=]+)=(.+)$/.exec(assignment);
-		if (match == null)
-			throw new UsageError(`expected Selector=Value, got ${assignment}`);
-		selectors[match[1]] = parseNumberOrName(match[2]);
-	}
-	return selectors;
+function formatHex(value: number, digits = 4): string {
+	return `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`;
 }
 
 function formatWords(words: number[]): string {
@@ -118,96 +59,185 @@ function formatWords(words: number[]): string {
 
 function describeScript(script: FoundScript): string {
 	return `${formatHex(script.address, 8)} ${script.format.family} format ${formatWords(script.formatWords)} ` +
-		`version ${formatHex(script.version)} ` +
-		`hwid ${formatWords(script.hwids)} mask ROM ${formatHex(script.maskRom)} ` +
+		`version ${formatHex(script.version)} hwid ${formatWords(script.hwids)} mask ROM ${formatHex(script.maskRom)} ` +
 		`${formatHex(script.wordCount)} words${script.sizeFromTable ? '' : ' (walked)'}`;
 }
 
-function main(argv: string[]): number {
-	const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
-	const [command, ...args] = positionals;
-	if (values.help || command == null) {
-		console.log(USAGE);
-		return command == null && !values.help ? 1 : 0;
+function selectScript(command: Command, flash: Uint8Array, options: ScriptOptions): FoundScript {
+	const { offset, hwid } = options;
+	let scripts = findScripts(flash);
+	if (offset != null)
+		scripts = scripts.filter((script) => script.offset == offset || script.address == offset);
+	if (hwid != null)
+		scripts = scripts.filter((script) => script.hwids.includes(hwid));
+	if (scripts.length != 1)
+		command.error(`${scripts.length} scripts match, select one with --offset or --hwid`);
+	return scripts[0];
+}
+
+function loadScript(command: Command, options: ScriptOptions): Uint8Array {
+	if (options.input != null)
+		return readFileSync(options.input);
+	if (options.fullflash != null) {
+		const flash = readFileSync(options.fullflash);
+		return extractScript(flash, selectScript(command, flash, options));
 	}
-	const arg = (index: number, name: string): string => {
-		const value = args[index];
-		if (value == null)
-			throw new UsageError(`missing ${name}`);
-		return value;
+	command.error('give the script with --input, or a fullflash with --fullflash');
+}
+
+function output(text: string | Uint8Array, options: OutputOptions): void {
+	if (options.output != null) {
+		writeFileSync(options.output, text);
+	} else {
+		process.stdout.write(text);
+	}
+}
+
+function parseSelectors(assignments: string[]): SelectorValues {
+	const selectors: SelectorValues = {};
+	for (const assignment of assignments) {
+		const match = /^([^=]+)=(.+)$/.exec(assignment);
+		if (match == null)
+			throw new Error(`expected Selector=Value, got ${assignment}`);
+		selectors[match[1]] = parseNumberOrName(match[2]);
+	}
+	return selectors;
+}
+
+function scriptSelection(command: Command): Command {
+	return command
+		.option('--offset <number>', 'the script at this offset or address in the fullflash', parseNumber)
+		.option('--hwid <number>', 'the script for this HWID in the fullflash', parseNumber);
+}
+
+function scriptInput(command: Command): Command {
+	return scriptSelection(command
+		.addOption(new Option('-i, --input <file>', 'raw script').conflicts('fullflash'))
+		.option('-f, --fullflash <file>', 'fullflash that holds the script'));
+}
+
+// Errors of the scripts and sources themselves, unlike command line errors, need no usage
+function action<T>(handler: (options: T, command: Command) => void): (options: T, command: Command) => void {
+	return (options, command) => {
+		try {
+			handler(options, command);
+		} catch (error) {
+			if (!(error instanceof Error))
+				throw error;
+			console.error(`error: ${error.message}`);
+			process.exitCode = 1;
+		}
 	};
-
-	switch (command) {
-		case 'list':
-			for (const script of findScripts(readFileSync(arg(0, 'fullflash'))))
-				console.log(describeScript(script));
-			break;
-		case 'export': {
-			const flash = readFileSync(arg(0, 'fullflash'));
-			const script = selectScript(flash, values);
-			writeFileSync(arg(1, 'output'), extractScript(flash, script));
-			console.log(`exported ${describeScript(script)}`);
-			break;
-		}
-		case 'info': {
-			const script = decodeScript(loadScript(arg(0, 'script'), values));
-			const { header, format } = script;
-			console.log(`${format.family} format ${formatWords(header.format)}, version ${formatHex(header.version)}, ` +
-				`hwid ${formatWords(header.hwids)}, mask ROM ${formatHex(header.maskRom)}`);
-			format.entries.forEach((entry, i) => {
-				const ref = header.entries[i];
-				console.log(`entry ${entry.name}: ${typeof ref == 'number' ? formatHex(ref) : ref}`);
-			});
-			const counts = { node: 0, template: 0, data: 0 };
-			for (const item of script.items)
-				counts[item.kind]++;
-			console.log(`${counts.node} nodes, ${counts.template} templates, ${counts.data} data blocks`);
-			break;
-		}
-		case 'disasm':
-			output(disassemble(decodeScript(loadScript(arg(0, 'script'), values)), { listing: values.listing }), values);
-			break;
-		case 'asm':
-			output(encodeScript(assemble(readFileSync(arg(0, 'input'), 'utf8'))), values, true);
-			break;
-		case 'decompile': {
-			const script = decodeScript(loadScript(arg(0, 'script'), values));
-			output(decompile(script, { entryNames: !values['no-entry-names'] }), values);
-			break;
-		}
-		case 'compile':
-			output(encodeScript(compile(readFileSync(arg(0, 'input'), 'utf8'))), values, true);
-			break;
-		case 'run': {
-			const data = loadScript(arg(0, 'script'), values);
-			const lines: string[] = [];
-			const interpreter = new Interpreter(data, {
-				autoResume: !values['no-resume'],
-				trace: (event) => {
-					const line = formatTraceEvent(interpreter.format, event);
-					if (line != null)
-						lines.push(line);
-				},
-			});
-			const entry = args[1] ?? 'open';
-			const calibration = values.calibration?.split(',').map(parseNumber);
-			const status = interpreter.run(parseNumberOrName(entry), { selectors: parseSelectors(values.set), calibration });
-			output(lines.join('\n') + '\n', values);
-			return status == 'error' ? 2 : 0;
-		}
-		default:
-			throw new UsageError(`unknown command ${command}`);
-	}
-	return 0;
 }
 
-try {
-	process.exitCode = main(process.argv.slice(2));
-} catch (error) {
-	if (!(error instanceof Error))
-		throw error;
-	console.error(`error: ${error.message}`);
-	if (error instanceof UsageError)
-		console.error('see audioscript-tool --help');
-	process.exitCode = 1;
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+const program = new Command()
+	.name('audioscript-tool')
+	.version(version, '-v, --version')
+	.description('Decompile, compile, assemble, disassemble and run the audio routing scripts of Siemens phones.')
+	.showHelpAfterError()
+	.showSuggestionAfterError();
+
+program.command('list')
+	.description('list the audio scripts of a fullflash')
+	.requiredOption('-f, --fullflash <file>', 'fullflash')
+	.action(action((options: { fullflash: string }) => {
+		for (const script of findScripts(readFileSync(options.fullflash)))
+			console.log(describeScript(script));
+	}));
+
+scriptSelection(program.command('export'))
+	.description('extract a script from a fullflash')
+	.requiredOption('-f, --fullflash <file>', 'fullflash')
+	.requiredOption('-o, --output <file>', 'script file')
+	.action(action((options: ScriptOptions & { fullflash: string; output: string }, command) => {
+		const flash = readFileSync(options.fullflash);
+		const script = selectScript(command, flash, options);
+		writeFileSync(options.output, extractScript(flash, script));
+		console.log(`exported ${describeScript(script)}`);
+	}));
+
+scriptInput(program.command('info'))
+	.description('print the header and the item counts of a script')
+	.action(action((options: ScriptOptions, command) => {
+		const script = decodeScript(loadScript(command, options));
+		const { header, format } = script;
+		console.log(`${format.family} format ${formatWords(header.format)}, version ${formatHex(header.version)}, ` +
+			`hwid ${formatWords(header.hwids)}, mask ROM ${formatHex(header.maskRom)}`);
+		format.entries.forEach((entry, i) => {
+			const ref = header.entries[i];
+			console.log(`entry ${entry.name}: ${typeof ref == 'number' ? formatHex(ref) : ref}`);
+		});
+		const counts = { node: 0, template: 0, data: 0 };
+		for (const item of script.items)
+			counts[item.kind]++;
+		console.log(`${counts.node} nodes, ${counts.template} templates, ${counts.data} data blocks`);
+	}));
+
+scriptInput(program.command('disasm'))
+	.description('disassemble a script')
+	.option('-o, --output <file>', 'assembly file; standard output without it')
+	.option('--listing', 'add the address and words of every line')
+	.action(action((options: ScriptOptions & OutputOptions & { listing?: boolean }, command) => {
+		output(disassemble(decodeScript(loadScript(command, options)), { listing: options.listing }), options);
+	}));
+
+program.command('asm')
+	.description('assemble a script')
+	.requiredOption('-i, --input <file>', 'assembly file')
+	.requiredOption('-o, --output <file>', 'script file')
+	.action(action((options: { input: string; output: string }) => {
+		writeFileSync(options.output, encodeScript(assemble(readFileSync(options.input, 'utf8'))));
+	}));
+
+scriptInput(program.command('decompile'))
+	.description('decompile a script to C-like source')
+	.option('-o, --output <file>', 'source file; standard output without it')
+	.option('--no-entry-names', 'keep sub_XXXX for the nodes of entry points')
+	.action(action((options: ScriptOptions & OutputOptions & { entryNames: boolean }, command) => {
+		output(decompile(decodeScript(loadScript(command, options)), { entryNames: options.entryNames }), options);
+	}));
+
+program.command('compile')
+	.description('compile C-like source')
+	.requiredOption('-i, --input <file>', 'source file')
+	.requiredOption('-o, --output <file>', 'script file')
+	.action(action((options: { input: string; output: string }) => {
+		writeFileSync(options.output, encodeScript(compile(readFileSync(options.input, 'utf8'))));
+	}));
+
+interface RunOptions extends ScriptOptions, OutputOptions {
+	entry: string;
+	set: string[];
+	calibration?: number[];
+	resume: boolean;
 }
+
+scriptInput(program.command('run'))
+	.description('run an entry point as the firmware does and trace every branch and command')
+	.option('-e, --entry <name|address>', 'entry point name or node address', 'open')
+	.option('-s, --set <Selector=Value>', 'set a selector, by name or index (repeatable)', collect, [])
+	.option('--calibration <a,b,c,d>', 'EELITE DSetScal calibration words', parseCalibration)
+	.option('--no-resume', 'stop at the first WaitMS or ExtLSMic')
+	.option('-o, --output <file>', 'trace file; standard output without it')
+	.action(action((options: RunOptions, command) => {
+		const lines: string[] = [];
+		const interpreter = new Interpreter(loadScript(command, options), {
+			autoResume: options.resume,
+			trace: (event) => {
+				const line = formatTraceEvent(interpreter.format, event);
+				if (line != null)
+					lines.push(line);
+			},
+		});
+		const status = interpreter.run(parseNumberOrName(options.entry), {
+			selectors: parseSelectors(options.set),
+			calibration: options.calibration,
+		});
+		output(lines.join('\n') + '\n', options);
+		if (status == 'error')
+			process.exitCode = 2;
+	}));
+
+program.parse();
