@@ -16,9 +16,3 @@ pnpm build
 ```
 
 `packages/audioscript/tests/scripts` holds the scripts of the known firmwares. `tests/corpus.test.ts` puts each of them through every stage: bytes, C-like source, assembly and its listing, the interpreter on every entry point and the fullflash search. A new `.bin` there is tested without further changes.
-
-Run the command from the sources with `pnpm --filter @sie-js/audioscript-tool exec tsx --conditions=source src/cli.ts`.
-
-## How is it released?
-
-A push to `main` that changes the version in `packages/*/package.json` publishes that package to npm and creates a GitHub release `<name>@<version>`.
