@@ -9,7 +9,8 @@
 		"types": ["node"],
 		"paths": {
 			"@sie-js/audioscript-tool": ["./src/index.ts"],
-			"#src/*": ["./src/*"]
+			"#src/*": ["./src/*"],
+			"#tests/*": ["./tests/*"]
 		},
 		"sourceMap": true,
 		"declaration": true,
@@ -21,6 +22,6 @@
 		"forceConsistentCasingInFileNames": true,
 		"skipLibCheck": true
 	},
-	"include": ["src"],
+	"include": ["src", "tests"],
 	"exclude": ["node_modules", "dist"]
 }

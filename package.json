@@ -16,6 +16,10 @@
 		"#src/*": {
 			"source": "./src/*",
 			"default": "./dist/src/*"
+		},
+		"#tests/*": {
+			"source": "./tests/*",
+			"default": "./dist/tests/*"
 		}
 	},
 	"scripts": {
@@ -26,13 +30,14 @@
 	},
 	"author": "kirill.zhumarin@gmail.com",
 	"license": "MIT",
-	"description": "Library and CLI for Siemens Mobile Phones AudioScript.",
+	"description": "Decompiler, compiler, assembler and interpreter for Siemens audio routing scripts.",
 	"repository": {
 		"url": "git+https://github.com/siemens-mobile-hacks/audioscript-tool.git"
 	},
 	"files": [
 		"./dist/src/**/*",
-		"!dist/src/**/*.test.*"
+		"!dist/src/**/*.test.*",
+		"./docs/**/*"
 	],
 	"engines": {
 		"node": ">=22.12.0"
@@ -43,5 +48,8 @@
 		"typescript": "^7.1.2",
 		"vitest": "^5.1.2"
 	},
-	"packageManager": "pnpm@12.25.1"
+	"packageManager": "pnpm@12.25.1",
+	"bin": {
+		"audioscript-tool": "./dist/src/cli.js"
+	}
 }
