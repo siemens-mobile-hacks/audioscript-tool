@@ -12,6 +12,11 @@ const PMB8876_HEADER = [
 	'.entry open, main', '.entry close, 0', '.entry add, 0', '.entry remove, 0', '.entry volume, 0', '.entry msg1642, 0',
 ];
 
+const PMB8875_1HWID_HEADER = [
+	'.format 3, 0x1A, 3, 8', '.version 1', '.hwid 6', '.mask_rom 0x602', '.scal 0,0,0,0,0,0,0,0,0,0,0,0',
+	'.entry open, main', '.entry close, 0', '.entry word15, 0',
+];
+
 const PMB8875_HEADER = [
 	'.format 3, 0x21, 3, 0xA', '.version 1', '.hwid 1, 2', '.mask_rom 0x602', '.scal 0,0,0,0,0,0,0,0,0,0,0,0',
 	'.entry open, main', '.entry close, 0', '.entry volume, 0', '.entry word17, 0', '.entry word18, 0',
@@ -126,6 +131,17 @@ describe('Interpreter', () => {
 		expect(() => interpreter.run('open', { selectors: { Volume: 256 } })).toThrow('out of range');
 		expect(interpreter.run('open')).toBe('end');
 		expect(() => interpreter.resume()).toThrow('resume of a end run');
+	});
+
+	it('reruns the volume node on the volume message where there is no volume entry', () => {
+		// Selector 14 is a volume selector on PMB8875
+		const words = build(['main:', '\t.node 14', '\t.case', '\t\tAMonoCtrl 1'], PMB8875_1HWID_HEADER);
+		const interpreter = new Interpreter(words);
+		expect(interpreter.runVolume()).toBe('end');
+		expect(interpreter.commands).toEqual([]);
+		interpreter.run('open');
+		expect(interpreter.runVolume()).toBe('end');
+		expect(interpreter.commands.map((command) => command.opcode)).toEqual([Opcode.AMonoCtrl, Opcode.AMonoCtrl]);
 	});
 
 	it('takes selectors and values by their firmware names and as identifiers', () => {

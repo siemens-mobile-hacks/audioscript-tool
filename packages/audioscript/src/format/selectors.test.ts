@@ -11,7 +11,8 @@ describe('selectors', () => {
 	it('finds selectors and values by firmware name and by identifier', () => {
 		const audio = findSelector(PMB8876_SELECTORS, '3DAudio');
 		expect(audio).toBe(findSelector(PMB8876_SELECTORS, '_3DAudio'));
-		const action = PMB8876_SELECTORS[findSelector(PMB8876_SELECTORS, 'Action')!];
+		const action = PMB8876_SELECTORS[2];
+		expect(findSelector(PMB8876_SELECTORS, 'Action')).toBe(2);
 		expect(findSelectorValue(action, 'Record BT')).toBe(8);
 		expect(findSelectorValue(action, 'Record_BT')).toBe(8);
 		expect(findSelector(PMB8876_SELECTORS, 'Bogus')).toBeUndefined();

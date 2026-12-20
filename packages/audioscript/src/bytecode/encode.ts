@@ -209,14 +209,17 @@ export function createEncodeContext(script: Script): ScriptEncodeContext {
 	return {
 		...createTemplateLookup(script.items),
 		addresses,
-		resolve(ref: Ref): number {
-			if (typeof ref == 'number')
-				return ref;
-			const address = addresses.get(ref);
-			check(address != null, `unknown label ${ref}`);
-			return address;
-		},
+		resolve: (ref) => resolveRef(addresses, ref),
 	};
+}
+
+// The address of a label, or the raw address a reference already holds
+export function resolveRef(addresses: Map<string, number>, ref: Ref): number {
+	if (typeof ref == 'number')
+		return ref;
+	const address = addresses.get(ref);
+	check(address != null, `unknown label ${ref}`);
+	return address;
 }
 
 export function encodeScript(script: Script): Uint8Array {

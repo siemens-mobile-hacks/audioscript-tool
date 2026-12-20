@@ -1,5 +1,5 @@
 import { decodeHeader } from '#src/bytecode/decode.js';
-import { getCommandSize } from '#src/bytecode/encode.js';
+import { createTemplateLookup, getCommandSize } from '#src/bytecode/encode.js';
 import { Command, Item, NodeItem, Ref, Script, ScriptHeader, TemplateItem } from '#src/bytecode/Script.js';
 import { BRANCH_ITEMS_MAX, BRANCH_LENGTH_MASK, WORD_COUNT_MASK } from '#src/bytecode/words.js';
 import { getOpcodeParams, isOpcodePacked, Opcode } from '#src/format/opcodes.js';
@@ -36,7 +36,8 @@ function fail(message: string, at: Location): never {
 }
 
 class Compiler {
-	private format!: ScriptFormat;
+	private readonly format: ScriptFormat;
+	private readonly headerDecl: HeaderDecl;
 	private readonly constants = new Map<string, number>();
 	private readonly constantLocations = new Map<string, Location>();
 	private readonly reserved = new Set<string>([...C_KEYWORDS, ...getCommandNames(), RAW_CALL, HEADER]);
@@ -45,7 +46,34 @@ class Compiler {
 	private readonly items: Item[] = [];
 	private readonly labels = new Set<string>();
 
+	// Constants come first: the format words may use them
 	constructor(private readonly decls: Decl[]) {
+		for (const decl of this.decls) {
+			if (decl.kind == 'define') {
+				this.defineConstant(decl.name, this.evaluate(decl.value), decl.loc);
+			} else if (decl.kind == 'enum') {
+				let next = 0;
+				for (const member of decl.members) {
+					next = member.value != null ? this.evaluate(member.value) : next;
+					this.defineConstant(member.name, next++, member.loc);
+				}
+			} else if (decl.kind == 'variable' && !decl.array) {
+				if (!decl.type.isConst || decl.init?.kind != 'expr')
+					fail('a scalar must be a const with a value', decl.loc);
+				this.defineConstant(decl.name, this.evaluate(decl.init.expr), decl.loc);
+			}
+		}
+		const { header, format } = this.findFormat();
+		this.headerDecl = header;
+		this.format = format;
+		format.selectors.forEach((selector) => selector.values.forEach((value, index) => {
+			const name = getCaseConstant(selector.name, value);
+			const defined = this.constantLocations.get(name);
+			if (defined != null)
+				fail(`${name} is a selector value`, defined);
+			this.constants.set(name, index);
+			this.reserved.add(name);
+		}));
 	}
 
 	// Constant expressions
@@ -136,7 +164,7 @@ class Compiler {
 	}
 
 	// The format words of the header select the layout, as in the firmware
-	private findFormat(): HeaderDecl {
+	private findFormat(): { header: HeaderDecl; format: ScriptFormat } {
 		const headers = this.decls.filter((decl) => decl.kind == 'header');
 		const header = headers[0];
 		if (header == null)
@@ -153,16 +181,7 @@ class Compiler {
 		const format = findScriptFormat(formatWords);
 		if (format == null)
 			fail(`.format { ${formatWords.join(', ')} } matches no known format`, item.value.loc);
-		this.format = format;
-		format.selectors.forEach((selector) => selector.values.forEach((value, index) => {
-			const name = getCaseConstant(selector.name, value);
-			const defined = this.constantLocations.get(name);
-			if (defined != null)
-				fail(`${name} is a selector value`, defined);
-			this.constants.set(name, index);
-			this.reserved.add(name);
-		}));
-		return header;
+		return { header, format };
 	}
 
 	private declareLabel(name: string, at: Location): void {
@@ -471,7 +490,7 @@ class Compiler {
 	private checkBranch(commands: Command[], at: Location): void {
 		if (commands.length > BRANCH_ITEMS_MAX)
 			fail(`${commands.length} commands, a branch holds at most ${BRANCH_ITEMS_MAX}`, at);
-		const lookup = { getTemplate: (label: string) => this.templates.get(label)!.item };
+		const lookup = createTemplateLookup([...this.templates.values()].map((template) => template.item));
 		const length = commands.reduce((sum, command) => sum + getCommandSize(command, lookup), 1);
 		if (length > BRANCH_LENGTH_MASK)
 			fail(`${length} words, a branch holds at most ${BRANCH_LENGTH_MASK}`, at);
@@ -492,22 +511,6 @@ class Compiler {
 	}
 
 	compile(): Script {
-		for (const decl of this.decls) {
-			if (decl.kind == 'define') {
-				this.defineConstant(decl.name, this.evaluate(decl.value), decl.loc);
-			} else if (decl.kind == 'enum') {
-				let next = 0;
-				for (const member of decl.members) {
-					next = member.value != null ? this.evaluate(member.value) : next;
-					this.defineConstant(member.name, next++, member.loc);
-				}
-			} else if (decl.kind == 'variable' && !decl.array) {
-				if (!decl.type.isConst || decl.init?.kind != 'expr')
-					fail('a scalar must be a const with a value', decl.loc);
-				this.defineConstant(decl.name, this.evaluate(decl.init.expr), decl.loc);
-			}
-		}
-		const headerDecl = this.findFormat();
 		for (const decl of this.decls) {
 			if (decl.kind == 'function') {
 				checkFunction(decl);
@@ -534,7 +537,7 @@ class Compiler {
 				}
 			}
 		}
-		return { format: this.format, header: this.makeHeader(headerDecl), items: this.items };
+		return { format: this.format, header: this.makeHeader(this.headerDecl), items: this.items };
 	}
 }
 

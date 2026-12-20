@@ -1,5 +1,5 @@
 import { Command, DataItem, getTemplateHoles, isCanonicalTemplate, Item, NodeItem, Ref, Script, ScriptHeader, TemplateItem } from '#src/bytecode/Script.js';
-import { encodeNode, encodeTemplate, getDataWordCount } from '#src/bytecode/encode.js';
+import { createTemplateLookup, encodeNode, encodeTemplate, getDataWordCount, resolveRef } from '#src/bytecode/encode.js';
 import {
 	BRANCH_ITEMS_SHIFT,
 	BRANCH_LENGTH_MASK,
@@ -215,10 +215,11 @@ class Decoder {
 
 		const node: NodeItem = { kind: 'node', label: getNodeLabel(address), selector, branches };
 		// Calls hold addresses; template calls name the templates parsed above
-		const parsedTemplate = (label: string) => [...templates.values()].find((t) => t.template.label == label)!;
+		const parsed = [...templates.values()];
+		const addresses = new Map(parsed.map((template) => [template.template.label, template.address]));
 		const encoded = tryEncode(() => encodeNode(node, {
-			resolve: (ref: Ref) => typeof ref == 'number' ? ref : parsedTemplate(ref).address,
-			getTemplate: (label: string) => parsedTemplate(label).template,
+			...createTemplateLookup(parsed.map((template) => template.template)),
+			resolve: (ref) => resolveRef(addresses, ref),
 		}));
 		if (encoded == null || !sameWords(words, address, encoded))
 			return undefined;

@@ -23,6 +23,8 @@ const listing = disassemble(script, { listing: true });
 // Run an entry point as the firmware does and trace every branch and command
 const interpreter = new Interpreter(data, { autoResume: true, trace: (event) => console.log(event) });
 interpreter.run('open', { selectors: { Action: 'PlaySpk', Volume: 15 } });
+// What the firmware runs on the volume message, the remembered volume node on S66
+interpreter.runVolume({ selectors: { Volume: 3 } });
 
 // Scripts in a fullflash
 const scripts = findScripts(new Uint8Array(readFileSync('FF.bin')));

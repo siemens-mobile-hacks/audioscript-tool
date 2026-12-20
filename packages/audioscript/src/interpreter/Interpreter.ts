@@ -78,8 +78,8 @@ export class Interpreter {
 	// Firmware globals that survive between runs
 	readonly jtabCounters = new Uint16Array(8);
 	jtabBank = 0;
-	// The node of selector 14 or 15 that PMB8875 remembers; S66 reruns it on its volume message: run(volumeNode)
-	volumeNode?: number;
+	// The node of selector 14 or 15 that PMB8875 remembers; runVolume reruns it where there is no volume entry
+	private volumeNode?: number;
 
 	// Selector numbers take 7 bits of the node word
 	private selectors = new Uint8Array(128);
@@ -144,6 +144,14 @@ export class Interpreter {
 		this.stack = [];
 		this.suspended = false;
 		return this.continueRun();
+	}
+
+	// What the firmware runs on the volume message: the volume entry point, or on S66, which has none, the node of
+	// selector 14 or 15 that an earlier run went through, as audio_routing_get_volume_node (S66v34 a1021e74) gives it
+	runVolume(context: InterpreterContext = {}): RunStatus {
+		if (findEntrySlot(this.format, 'volume') != null)
+			return this.run('volume', context);
+		return this.run(this.volumeNode ?? 0, context);
 	}
 
 	resume(): RunStatus {
