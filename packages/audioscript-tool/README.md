@@ -1,7 +1,6 @@
 # @sie-js/audioscript-tool
 
-The command line tool for the audio routing scripts of Siemens SGOLD and NewSGOLD phones, built on
-[@sie-js/audioscript](https://www.npmjs.com/package/@sie-js/audioscript).
+The command line tool for the audio routing scripts of Siemens SGOLD and NewSGOLD phones, built on [@sie-js/audioscript](https://www.npmjs.com/package/@sie-js/audioscript).
 
 ```
 pnpm add -g @sie-js/audioscript-tool
@@ -18,5 +17,4 @@ audioscript-tool run EL71.bin open -s Action=PlaySpk -s Format=PCM0 -s Volume=15
 audioscript-tool run -f FF.bin --hwid 0x28 volume -s Volume=3
 ```
 
-`run` follows the firmware interpreter and prints every branch selection and command with what the firmware executor
-does with it. `audioscript-tool --help` lists every option.
+`run` follows the firmware interpreter and prints every branch selection and command with what the firmware executor does with it. `audioscript-tool --help` lists every option.

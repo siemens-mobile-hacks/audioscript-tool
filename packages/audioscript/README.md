@@ -1,8 +1,6 @@
 # @sie-js/audioscript
 
-Decoder, encoder, assembler, C-like decompiler and compiler, and interpreter for the audio routing scripts of Siemens
-SGOLD and NewSGOLD phones (PMB8875 and PMB8876 firmware). See [the format](docs/FORMAT.md). The command line tool is
-[@sie-js/audioscript-tool](https://www.npmjs.com/package/@sie-js/audioscript-tool).
+Decoder, encoder, assembler, C-like decompiler and compiler, and interpreter for the audio routing scripts of Siemens SGOLD and NewSGOLD phones (PMB8875 and PMB8876 firmware). See [the format](docs/FORMAT.md). The command line tool is [@sie-js/audioscript-tool](https://www.npmjs.com/package/@sie-js/audioscript-tool).
 
 ```
 pnpm add @sie-js/audioscript
