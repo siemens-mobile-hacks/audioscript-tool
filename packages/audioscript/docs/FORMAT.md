@@ -1,6 +1,6 @@
 # Audio routing script format
 
-Siemens SGOLD (PMB8875) and NewSGOLD (PMB8876) firmware configures the PASIC and the DSP audio graph by interpreting a per-phone script of 16-bit little-endian words (firmware module `add_interpreter`). EELITE block `0x45` replaces the built-in script when it is newer and has the same format words.
+The audio routing script configures the PASIC and the DSP audio graph of Siemens SGOLD (PMB8875) and NewSGOLD (PMB8876) phones. It is a bytecode of 16-bit little-endian words that the firmware module `add_interpreter` runs.
 
 ## Where is it in the firmware?
 
@@ -23,24 +23,69 @@ Siemens SGOLD (PMB8875) and NewSGOLD (PMB8876) firmware configures the PASIC and
 | `audio_routing_make_script_info_trace` | a04b42d0 | | | | |
 | Selector name table (data) | a0511688 | a08d9ff8 | | | |
 
-## How does a script name its format?
+## How does the firmware pick and run a script?
 
-Four header words, the format words, select the layout; the script carries no other format name. They are config versions: `audio_routing_select_script` checks `DSPConf`, `ASICConf` and `FunConf` by name and skips the second word, and the script info lists them as `FunConf.ASICConf.DSPConf.x`. EL71 checks the same positions without names. `FunConf` alone tells the PMB8875 layouts apart, and they differ in their entry points, so it probably versions the set of script functions.
+- EL71 picks the built-in script by HWID; CX75 and CF75 pick it by DSP mask ROM (`0x602` or `0x605`).
+- EELITE block `0x45` replaces the built-in script when its version is higher and its format words are the same.
+- `AudioRouting_MsgProc` runs an entry point on a message. All other calls of `audio_routing_interpret` resume a suspended run.
+- From an entry point the interpreter goes on only through `CallSubC` and `CallFunT`.
 
-| Format words | Layout in the code | Scripts | Header words | HWIDs | Entry points | Selectors |
-|---|---|---|---:|---:|---|---:|
-| `2, x, 1\|2, 4` at `0x15` | `PMB8876` | C81, E71, EL71, M81, S68, S75, SL75 | `0x1B` | 2 | `0x10` open, `0x11` close, `0x12` add, `0x13` remove, `0x14` volume, `0x19` msg 0x1642 | 16 |
-| `3, x, 3, A` at `0x13` | `PMB8875` | x65, C72, C75, CF75, ME75 | `0x19` | 2 | `0x10` open, `0x11` close, `0x12` volume, `0x17`, `0x18` | 22 |
-| `3, x, 3, 5` at `0x13` | `PMB8875_SESSION` | CX75, M75 | `0x1A` | 2 | as `PMB8875`, and `0x19` | 22 |
-| `3, x, 3, 8` at `0x11` | `PMB8875_1HWID` | S66 | `0x16` | 1 | `0x0F` open, `0x10` close, `0x15` | 22 |
+## What is in the header?
 
-The header is word 0 version, then the HWIDs, the DSP mask ROM, twelve `DSetScal` words (two sets of default 0/1, minimum 0/1, maximum 0/1), the entry points and the format words. PMB8876 word `0x1A` has no known meaning. An entry below the header size is unused. EL71 selects the script by HWID, CX75 and CF75 by DSP mask ROM (`0x602`/`0x605`).
+| Words | Field |
+|---|---|
+| 0 | version of the script |
+| 1, 2 | HWIDs; S66 has one |
+| next | DSP mask ROM |
+| next 12 | `DSetScal` defaults and limits: default, minimum, maximum of set 0, two words each, then set 1 |
+| rest | entry points, format words and, on PMB8876, word `0x1A` of unknown meaning |
+
+## Which layouts are there?
+
+The four format words select the layout. The script has no other format name.
+
+| Layout in the code | Format words | Header words | HWIDs | Selectors | Scripts |
+|---|---|---:|---:|---:|---|
+| `PMB8876` | `2, x, 1\|2, 4` at `0x15` | `0x1B` | 2 | 16 | C81, E71, EL71, M81, S68, S75, SL75 |
+| `PMB8875` | `3, x, 3, A` at `0x13` | `0x19` | 2 | 22 | x65, C72, C75, CF75, ME75 |
+| `PMB8875_SESSION` | `3, x, 3, 5` at `0x13` | `0x1A` | 2 | 22 | CX75, M75 |
+| `PMB8875_1HWID` | `3, x, 3, 8` at `0x11` | `0x16` | 1 | 22 | S66 |
+
+## What do the format words mean?
+
+They are config versions. `audio_routing_select_script` checks three of them by name and lists them in the script info as `FunConf.ASICConf.DSPConf.x`.
+
+| Word | Name | Checked |
+|---|---|---|
+| 1 | `DSPConf` | yes |
+| 2 | | no |
+| 3 | `ASICConf` | yes |
+| 4 | `FunConf` | yes |
+
+- EL71 checks the same positions without names.
+- `FunConf` alone tells the PMB8875 layouts apart, and those differ in their entry points. It probably versions the set of script functions; this is an inference.
 
 ## Which entry points are there?
 
-An entry point is a header word that `audio_routing_get_entry` accepts; `AudioRouting_MsgProc` runs each on a message. Every firmware at hand accepts the same set as its layout: EL71v45, E71v45, C81v51, S68v52, S75v52 and SL75v52 for PMB8876; CX75v25 and M75v25 for `PMB8875_SESSION`; CF75v23, S65v58, C65v56, C72v22, CX70v56, SK65v50 and SL65v53 for `PMB8875`; S66v34 for `PMB8875_1HWID`.
+An entry point is a header word that `audio_routing_get_entry` accepts.
 
-The messages that run the entries after the format words differ between models, so these entries are named after their word (`word15`, `word17`, `word18`, `word19`):
+| Layout | Entry points |
+|---|---|
+| `PMB8876` | `0x10` open, `0x11` close, `0x12` add, `0x13` remove, `0x14` volume, `0x19` msg1642 |
+| `PMB8875` | `0x10` open, `0x11` close, `0x12` volume, `0x17` word17, `0x18` word18 |
+| `PMB8875_SESSION` | as `PMB8875`, and `0x19` word19 |
+| `PMB8875_1HWID` | `0x0F` open, `0x10` close, `0x15` word15 |
+
+Every firmware at hand accepts exactly the set of its layout:
+
+| Layout | Firmwares checked |
+|---|---|
+| `PMB8876` | EL71v45, E71v45, C81v51, S68v52, S75v52, SL75v52 |
+| `PMB8875` | CF75v23, S65v58, C65v56, C72v22, CX70v56, SK65v50, SL65v53 |
+| `PMB8875_SESSION` | CX75v25, M75v25 |
+| `PMB8875_1HWID` | S66v34 |
+
+The wordNN entries have no name because the messages that run them differ between models:
 
 | Model | Message → entry |
 |---|---|
@@ -48,35 +93,51 @@ The messages that run the entries after the format words differ between models, 
 | CX75 | 2 → `0x19`, 3 → `0x17`, `0x18` → `0x18` |
 | S66 | 2 → `0x15` |
 
-PMB8876 also runs script word 1000 (`0x3E8`) on message `0x1657`. In every known script that word lies inside a node and names no node.
+PMB8876 also runs script word 1000 (`0x3E8`) on message `0x1657`. In every known script that word lies inside a node and points to no node.
 
 ## How long is a script?
 
-The firmware size table gives the length in words. In PMB8876 scripts it counts one word after the last node that nothing reaches, `0xB71F` in every known script; it is not a sum, XOR or CRC of the script and its meaning is unknown. PMB8875 scripts end with the last argument of their last command.
+- The firmware size table gives the length in words.
+- PMB8876 scripts end with one word that nothing reaches: `0xB71F` in every known script. It is not a sum, XOR or CRC of the script; its meaning is unknown.
+- PMB8875 scripts end with the last argument of their last command.
+- `audio_routing_make_script_info_trace` sends a CRC16 of the whole script (poly `0x8408` reflected, init `0xFFFF`) in trace message `0x8D`. Nothing checks it.
 
-The firmware computes a CRC16 of the whole script (poly `0x8408` reflected, init `0xFFFF`) only for trace message `0x8D` in `audio_routing_make_script_info_trace`, and never checks it.
+## How are the words encoded?
 
-## How are nodes and commands encoded?
+| Item | Words | Notes |
+|---|---|---|
+| Node | `selector << 9 \| branches`, then the branches | selector 0 (`Indep`) always takes branch 0 |
+| Branch | `items << 10 \| length`, then the commands | the length includes this word; an empty branch is one word |
+| Command | `opcode << 9 \| packed << 7 \| absolute << 6 \| count`, then the arguments | packed: two byte arguments per word, high byte first, `(count + 1) / 2` words |
+| `NoCmd` | one word | whatever its count |
+| `CallSubC` | `0x7E01`, target | calls a node |
+| `CallFunT` | command word, template, then one word per hole | `2 + holes` words; its own packed and absolute bits apply, not the template's |
+| Template | mask high, mask low, command word, fixed arguments | mask bit `i` takes argument `i` from the call |
 
-- Node: `selector << 9 | branches`. Selector 0 (`Indep`) always takes branch 0. Every branch starts with `items << 10 | length`, the length including the header; a branch without items is one word.
-- Command: `opcode << 9 | packed << 7 | absolute << 6 | count`. Packed commands store two byte arguments per word, high byte first, in `(count + 1) / 2` data words.
-- `CallSubC target` (`0x7E01`) calls a node.
-- `CallFunT template, overrides...`: the template is `mask high, mask low, command word, fixed arguments`; mask bit `i` marks argument `i` as taken from the call. The call is `2 + popcount(mask)` words long, and its own packed and absolute bits apply, not the template's.
-- `NoCmd` is one word whatever its count.
+In every known script:
 
-In every known script PASIC commands (`0x11..0x1F`) are packed and all others are not, only PMB8876 `DConfJTab` uses the absolute bit, and `CallFunT` and `CallSubC` words carry no flags.
+- PASIC commands (`0x11..0x1F`) are packed and all others are not.
+- Only PMB8876 `DConfJTab` uses the absolute bit.
+- `CallFunT` and `CallSubC` words carry no flags.
 
-## How does the interpreter run a script?
+## What does the interpreter do that is easy to miss?
 
-As the interpreters of EL71v45 and CX75v25 do, it keeps the word index, the item counter and item limit of the current branch, and a call stack of those three. The firmware enters a script only at an entry point and goes on only through `CallSubC` and `CallFunT`; its other calls of `audio_routing_interpret` resume a suspended run.
+The interpreters of EL71v45 and CX75v25 keep the word index, the item counter and the item limit of the current branch, and a call stack of those three.
 
-- Selecting a branch: the firmware faults only when the selector value is above the branch count; a value equal to it reads the word after the last branch as a branch header.
-- PMB8875 remembers the node of selectors 14 and 15 (volume). S66, which has no volume entry, reruns that node on its volume message.
-- `NoCmd` counts an item without moving to the next word: as anything but the last item it repeats until the branch ends.
-- `DConfJTab`: the arguments become `count, word0 + counter[word0 >> 13], ...` and that counter grows by `0x100`. On PMB8876 the absolute bit keeps `word0` and the counters and sends the DSP `-count`, and `JTabBank 1` adds `0x80` to `word0`. `JTabReset x` clears the counters (6 on PMB8876, 5 on PMB8875) and sends `DConfJTab(1, x)`.
-- `DSetScal set` takes the EELITE calibration when present, else the header defaults, and replaces calibration words outside the header minimum and maximum by the defaults. For set 1 the firmware checks argument words 2-3 instead of 0-1, which still hold the previous command's arguments.
-- The override position list of `CallFunT` is zero-filled: a template without holes still takes argument 0 from the word after the call.
-- When the executor returns 1 (`WaitMS`, `ExtLSMic`, the PMB8875 audio session commands), the interpreter saves its state and resumes after the command on the next message.
+| Case | What happens |
+|---|---|
+| Selector value above the branch count | fault |
+| Selector value equal to the branch count | the word after the last branch is read as a branch header |
+| Node of selector 14 or 15 (volume) | PMB8875 remembers it; S66, which has no volume entry, reruns it on its volume message |
+| `NoCmd` | counts an item without moving on: anywhere but last it repeats until the branch ends |
+| `DConfJTab` | arguments become `count, word0 + counter[word0 >> 13], ...`; that counter grows by `0x100` |
+| `DConfJTab` with the absolute bit (PMB8876) | keeps `word0` and the counters, sends the DSP `-count` |
+| `JTabBank 1` (PMB8876) | adds `0x80` to `word0` of later `DConfJTab` |
+| `JTabReset x` | clears the counters (6 on PMB8876, 5 on PMB8875), sends `DConfJTab(1, x)` |
+| `DSetScal set` | takes the EELITE calibration if present, else the header defaults; calibration words outside the header limits become the defaults |
+| `DSetScal 1` | checks argument words 2-3 instead of 0-1, which still hold the previous command's arguments |
+| `CallFunT` to a template without holes | still takes argument 0 from the word after the call: the override list is zero-filled |
+| Executor returns 1 (`WaitMS`, `ExtLSMic`, PMB8875 session commands) | the run suspends and resumes after the command on the next message |
 
 ## What does each executor do with a command?
 
@@ -97,14 +158,27 @@ As the interpreters of EL71v45 and CX75v25 do, it keeps the word index, the item
 | `38` AudioMute, `39` | reject | session mute, ignored | reject |
 | `3A..3D` DAFE | `dsp_update_afe_register` | reject | reject |
 
-## What does the C-like source look like?
+## How does the C-like source map to the bytecode?
 
-`decompile` and `compile` translate between the bytecode and a C-like language. It has C syntax, so editors and C tools read it, but nothing that only a C compiler needs: no include with the declarations of the commands and selectors, no prototypes and no struct type for the header. Functions may be used before their definition. Compiling decompiled source gives the original bytes, because items keep their order in the file.
+`decompile` and `compile` translate between the bytecode and a language with C syntax, so editors and C tools read it. It leaves out what only a C compiler needs: an include with the commands and selectors, prototypes and a struct type for the header. Compiling decompiled source gives the original bytes.
+
+| Source | Bytecode |
+|---|---|
+| `HEADER({ ... });` | the header; fields in word order, `.format` required |
+| `void f(void) { ... }` | a node; commands and calls run in order |
+| `switch (Selector)` as the whole body | a node with that selector |
+| `switch` among other statements | a node of its own, `f_1`, called from `f` |
+| `case Selector_Value:` | a branch; the last case gives the branch count, missing values are empty branches |
+| `static inline void t(uint16_t a, ...)` | a `CallFunT` template; the parameters are the holes, each used once |
+| `f();` | `CallSubC f` |
+| `t(1, 2);` | `CallFunT t` |
+| `CallSubC(0x1234);` | a call to an address where no node starts |
+| `DConfJTabAbs(...)` | `DConfJTab` with the absolute bit |
+| `const uint16_t x[] = { ... };` | data |
 
 ```c
 #define SPEAKER 4
 
-/* Fields follow the words of the header; which fields there are depends on the format */
 HEADER({
 	.version = 0x0025,
 	.hwid = { 0x0028, 0x002E },
@@ -113,56 +187,59 @@ HEADER({
 		{ .def = { 0x2000, 0x2000 }, .min = { 0x1000, 0x1000 }, .max = { 0x3000, 0x3000 } },
 		{ .def = { 0x2000, 0x2000 }, .min = { 0x1000, 0x1000 }, .max = { 0x3000, 0x3000 } },
 	},
-	.open = entry_open,                            /* entry points; a missing one is 0 */
-	.format = { 0x0002, 0x0016, 0x0001, 0x0004 }, /* required: it selects the layout */
+	.open = entry_open,
+	.format = { 0x0002, 0x0016, 0x0001, 0x0004 },
 });
 
-/* A static inline function is a CallFunT template: its parameters are the holes, used once each */
 static inline void set_volume(uint16_t level, uint16_t channel) {
 	DSetVol(channel, level, 0x0000, 0x0000);
 }
 
-/* A function is a node: commands and calls run in order */
 void entry_open(void) {
 	AspQuery(0x0000);
-	route();                      /* CallSubC */
-	set_volume(0x4000, 0x0010);   /* CallFunT */
-	DConfJTabAbs(0x2003, 0x0006); /* DConfJTab with the absolute bit */
-	switch (Volume) {             /* a switch among other statements becomes a node of its own */
+	route();
+	set_volume(0x4000, 0x0010);
+	DConfJTabAbs(0x2003, 0x0006);
+	switch (Volume) {
 		case Volume_Step0:
 			ASetAmpG(SPEAKER, 0x39);
 			break;
 	}
 }
 
-/* A function that is one switch is a node with a selector */
 void route(void) {
 	switch (Action) {
 		case Action_PlaySpk:
-		case Action_PlayWired: /* identical branches */
+		case Action_PlayWired:
 			ASetAmpG(SPEAKER, 0x02);
 			break;
-		case Action_Record:    /* the last case gives the branch count; missing ones are empty */
+		case Action_Record:
 			break;
 	}
 }
 
-const uint16_t data_0f69[] = { 0x0A14, 0x0403 }; /* words no node or template covers */
+const uint16_t data_0f69[] = { 0x0A14, 0x0403 };
 ```
 
-- `switch (Selector)` names a selector; its values are the constants `<selector>_<value>`.
+Rules:
+
 - Every case ends with `break`. There is no `default`: the bytecode has a branch per value.
-- Command arguments are constant expressions over numbers and `#define`, `enum` and `static const` values. Commands take a fixed number of arguments, except `DConfJTab` and the commands no script uses; PASIC commands take bytes.
-- `CallSubC(address)` calls an address where no node starts; an entry point may also be an address.
-- An item whose encoding has no C form (flags that differ from the opcode defaults, other argument counts, packed templates) is decompiled as data with its assembly in a comment. No known script has one.
+- Arguments are constant expressions over numbers, `#define`, `enum` and `static const` values.
+- Commands take a fixed number of arguments, except `DConfJTab` and the commands no script uses. PASIC commands take bytes.
+- An entry point may be an address instead of a function.
 - The only preprocessor line is an object-like `#define`.
+- An item with an encoding C cannot express (unusual flags or argument counts, packed templates) is decompiled as data with its assembly in a comment. No known script has one.
 
 ## What does the assembly look like?
 
-`disassemble` and `assemble` use an assembly that maps one-to-one to the words; only branch lengths and item counts are computed. `disassemble(script, { listing: true })` adds the address and encoded words of every line as a comment, and the listing still assembles.
+- One line per command, header field or data run; it maps one-to-one to the words.
+- Only branch lengths and item counts are computed.
+- `disassemble(script, { listing: true })` adds the address and words of every line as a comment; the listing still assembles.
 
 ## What about code that no entry point reaches?
 
-In every known script the walk from the entry points decodes everything it reaches, and every call and entry point it meets goes to a decoded node. It still leaves nodes and templates that no call or entry point of the reached code names: dead code the firmware never runs. A word of reached code or header that equals the address of one is a command word (such as `ACtrlPPAm` `0x2483` in SL75 and node word `0x0212` in x65), a `DConfJTab`, `DConf2S` or `ASetAmpG` argument, or `DSetScal` header word 6.
-
-The decoder finds these nodes and templates by sweeping the gaps. It takes such a node together with the unknown nodes it calls and the unknown templates it uses, and only when all of them decode, re-encode to the same words and fit in free words without overlapping, every node has a branch, and every new template has holes, a known opcode with its argument count and canonical flags. Words that do not decode stay data; in the known scripts that is only the trailing word of PMB8876.
+- Every known script has nodes and templates that no entry point reaches: dead code the firmware never runs.
+- The walk from the entry points decodes everything it reaches. Every call and entry point it meets goes to a decoded node.
+- No call or entry point of the reached code names the dead code. Words that equal its addresses are command words (such as `ACtrlPPAm` `0x2483` in SL75), arguments or `DSetScal` values.
+- The decoder still decodes it by sweeping the gaps. It takes a node together with the unknown nodes and templates it uses, only if all of them re-encode to the same words, fit in free words and look like real code.
+- Words that do not decode stay data. In the known scripts that is only the trailing word of PMB8876.

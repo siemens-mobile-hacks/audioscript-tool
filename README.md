@@ -15,4 +15,5 @@ pnpm test
 pnpm build
 ```
 
-`packages/audioscript/tests/scripts` holds the scripts of the known firmwares. `packages/audioscript/tests/corpus.test.ts` puts each of them through every stage: bytes, C-like source, assembly and its listing, the interpreter on every entry point and the fullflash search. A new `.bin` there is tested without further changes.
+- `packages/audioscript/tests/scripts` holds the scripts of the known firmwares. A new `.bin` there is tested without further changes.
+- `packages/audioscript/tests/corpus.test.ts` puts each script through every stage: bytes, C-like source, assembly and its listing, the interpreter on every entry point, the fullflash search.
