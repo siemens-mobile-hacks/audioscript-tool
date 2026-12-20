@@ -1,20 +1,13 @@
 {
 	"compilerOptions": {
-		"rootDir": ".",
+		"rootDir": "./src",
 		"outDir": "./dist",
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
 		"target": "ESNext",
 		"lib": ["ESNext"],
 		"types": ["node"],
-		"paths": {
-			"@sie-js/audioscript-tool": ["./src/index.ts"],
-			"#src/*": ["./src/*"],
-			"#tests/*": ["./tests/*"]
-		},
 		"sourceMap": true,
-		"declaration": true,
-		"declarationMap": true,
 		"strict": true,
 		"noUncheckedSideEffectImports": true,
 		"moduleDetection": "force",
@@ -22,6 +15,6 @@
 		"forceConsistentCasingInFileNames": true,
 		"skipLibCheck": true
 	},
-	"include": ["src", "tests"],
+	"include": ["src"],
 	"exclude": ["node_modules", "dist"]
 }

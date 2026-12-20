@@ -1,0 +1,28 @@
+{
+	"name": "@sie-js/audioscript-tool",
+	"version": "0.0.1",
+	"type": "module",
+	"bin": {
+		"audioscript-tool": "./dist/cli.js"
+	},
+	"scripts": {
+		"build": "tsc",
+		"watch": "tsc -w"
+	},
+	"author": "kirill.zhumarin@gmail.com",
+	"license": "MIT",
+	"description": "Command line tool for Siemens audio routing scripts: decompile, compile, assemble, disassemble, run and find them in a fullflash.",
+	"repository": {
+		"url": "git+https://github.com/siemens-mobile-hacks/audioscript-tool.git",
+		"directory": "packages/audioscript-tool"
+	},
+	"files": [
+		"./dist/**/*"
+	],
+	"dependencies": {
+		"@sie-js/audioscript": "workspace:^"
+	},
+	"engines": {
+		"node": ">=22.12.0"
+	}
+}

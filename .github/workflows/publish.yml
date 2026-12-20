@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - package.json
+      - packages/*/package.json
   workflow_dispatch:
 
 concurrency:
@@ -14,6 +14,10 @@ concurrency:
 permissions:
   contents: write
   id-token: write
+
+env:
+  # In dependency order: the library before the tool that depends on it
+  PACKAGES: packages/audioscript packages/audioscript-tool
 
 jobs:
   publish:
@@ -28,77 +32,81 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NAME=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="v$VERSION"
-
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-          if npm view "${NAME}@${VERSION}" version > /dev/null 2>&1; then
-            echo "needs_publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "needs_publish=true" >> "$GITHUB_OUTPUT"
-          fi
-
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "needs_release=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "needs_release=true" >> "$GITHUB_OUTPUT"
-          fi
+          PUBLISH=""
+          RELEASE=""
+          for DIR in $PACKAGES; do
+            NAME=$(node -p "require('./$DIR/package.json').name")
+            VERSION=$(node -p "require('./$DIR/package.json').version")
+            if ! npm view "${NAME}@${VERSION}" version > /dev/null 2>&1; then
+              PUBLISH="$PUBLISH $DIR"
+            fi
+            if ! gh release view "${NAME}@${VERSION}" > /dev/null 2>&1; then
+              RELEASE="$RELEASE $DIR"
+            fi
+          done
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v6
-        if: steps.state.outputs.needs_publish == 'true'
+        if: steps.state.outputs.publish != ''
 
       - uses: actions/setup-node@v7
-        if: steps.state.outputs.needs_publish == 'true'
+        if: steps.state.outputs.publish != ''
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
       - name: Install dependencies
-        if: steps.state.outputs.needs_publish == 'true'
+        if: steps.state.outputs.publish != ''
         run: pnpm install --frozen-lockfile
 
       - name: Test
-        if: steps.state.outputs.needs_publish == 'true'
+        if: steps.state.outputs.publish != ''
         run: pnpm test
 
       - name: Build
-        if: steps.state.outputs.needs_publish == 'true'
+        if: steps.state.outputs.publish != ''
         run: pnpm build
 
       - name: Publish to npm
-        if: steps.state.outputs.needs_publish == 'true'
-        run: pnpm publish --access public --provenance --no-git-checks
-
-      - name: Generate release notes
-        if: steps.state.outputs.needs_release == 'true'
+        if: steps.state.outputs.publish != ''
         env:
-          RELEASE_TAG: ${{ steps.state.outputs.tag }}
+          DIRS: ${{ steps.state.outputs.publish }}
         run: |
-          END_REF=$GITHUB_SHA
-          if git rev-parse "$RELEASE_TAG" > /dev/null 2>&1; then
-            END_REF=$RELEASE_TAG
-          fi
+          for DIR in $DIRS; do
+            (cd "$DIR" && pnpm publish --access public --provenance --no-git-checks)
+          done
 
-          PREVIOUS_TAG=$(git describe --tags --abbrev=0 "${END_REF}^" 2> /dev/null || true)
-
-          {
-            echo "## Changes"
-            echo
-            if [ -n "$PREVIOUS_TAG" ]; then
-              git log --no-merges --pretty='- %s (%h)' "${PREVIOUS_TAG}..${END_REF}"
-              echo
-              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREVIOUS_TAG}...${RELEASE_TAG}"
-            else
-              git log --no-merges --pretty='- %s (%h)' "$END_REF"
-            fi
-          } > "$RUNNER_TEMP/release-notes.md"
-
-      - name: Create GitHub release
-        if: steps.state.outputs.needs_release == 'true'
+      - name: Create GitHub releases
+        if: steps.state.outputs.release != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.state.outputs.tag }}
-        run: gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md" --title "$RELEASE_TAG"
+          DIRS: ${{ steps.state.outputs.release }}
+        run: |
+          for DIR in $DIRS; do
+            NAME=$(node -p "require('./$DIR/package.json').name")
+            VERSION=$(node -p "require('./$DIR/package.json').version")
+            TAG="${NAME}@${VERSION}"
+
+            END_REF=$GITHUB_SHA
+            if git rev-parse "$TAG" > /dev/null 2>&1; then
+              END_REF=$TAG
+            fi
+            # The previous release of this package; its notes cover the commits that touch the package
+            PREVIOUS_TAG=$(git tag --list "${NAME}@*" --sort=-version:refname --merged "$END_REF" | grep -vxF "$TAG" | head -n 1 || true)
+
+            {
+              echo "## Changes"
+              echo
+              if [ -n "$PREVIOUS_TAG" ]; then
+                git log --no-merges --pretty='- %s (%h)' "${PREVIOUS_TAG}..${END_REF}" -- "$DIR"
+                echo
+                echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREVIOUS_TAG}...${TAG}"
+              else
+                git log --no-merges --pretty='- %s (%h)' "$END_REF" -- "$DIR"
+              fi
+            } > "$RUNNER_TEMP/release-notes.md"
+
+            gh release create "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md" --title "$TAG"
+          done

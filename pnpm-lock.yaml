@@ -198,6 +198,14 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.8)(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16))
 
+  packages/audioscript: {}
+
+  packages/audioscript-tool:
+    dependencies:
+      '@sie-js/audioscript':
+        specifier: workspace:^
+        version: link:../audioscript
+
 packages:
 
   '@esbuild/aix-ppc64@0.28.2':

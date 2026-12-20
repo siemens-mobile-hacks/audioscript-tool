@@ -7,6 +7,7 @@ import {
 	WORD_COUNT_MASK,
 	WORD_OPCODE_SHIFT,
 	WORD_PACKED,
+	wordsFromBytes,
 } from '#src/bytecode/words.js';
 import { getOpcodeParams, isOpcodeNamed, isOpcodePacked, Opcode } from '#src/format/opcodes.js';
 import {
@@ -376,7 +377,11 @@ class Decoder {
 	}
 }
 
-export function decodeScript(words: Uint16Array, format?: ScriptFormat): Script {
+// A script image: 16-bit little-endian words
+export function decodeScript(data: Uint8Array, format?: ScriptFormat): Script {
+	if (data.length % 2 != 0)
+		throw new Error('a script is 16-bit words: odd number of bytes');
+	const words = wordsFromBytes(data);
 	const detected = format ?? detectScriptFormat(words);
 	if (detected == null)
 		throw new Error('not an audio script');

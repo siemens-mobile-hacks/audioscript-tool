@@ -1,0 +1,45 @@
+{
+	"name": "@sie-js/audioscript",
+	"version": "0.0.1",
+	"type": "module",
+	"main": "dist/src/index.js",
+	"types": "dist/src/index.d.ts",
+	"exports": {
+		".": {
+			"source": "./src/index.ts",
+			"types": "./dist/src/index.d.ts",
+			"import": "./dist/src/index.js"
+		}
+	},
+	"imports": {
+		"#src/*": {
+			"source": "./src/*",
+			"default": "./dist/src/*"
+		},
+		"#tests/*": {
+			"source": "./tests/*",
+			"default": "./dist/tests/*"
+		}
+	},
+	"scripts": {
+		"build": "tsc",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"watch": "tsc -w"
+	},
+	"author": "kirill.zhumarin@gmail.com",
+	"license": "MIT",
+	"description": "Decoder, encoder, assembler, C-like decompiler and compiler, and interpreter for Siemens audio routing scripts.",
+	"repository": {
+		"url": "git+https://github.com/siemens-mobile-hacks/audioscript-tool.git",
+		"directory": "packages/audioscript"
+	},
+	"files": [
+		"./dist/src/**/*",
+		"!dist/src/**/*.test.*",
+		"./docs/**/*"
+	],
+	"engines": {
+		"node": ">=22.12.0"
+	}
+}

@@ -1,6 +1,7 @@
 import {
 	BRANCH_ITEMS_SHIFT,
 	BRANCH_LENGTH_MASK,
+	bytesFromWords,
 	WORD_COUNT_MASK,
 	WORD_OPCODE_SHIFT,
 	WORD_PACKED,
@@ -112,13 +113,20 @@ export function measureScript(words: Uint16Array, format: ScriptFormat): number 
 	}
 }
 
+// Every position of needle in haystack
+function* findBytes(haystack: Uint8Array, needle: Uint8Array): Generator<number> {
+	for (let position = haystack.indexOf(needle[0]); position >= 0; position = haystack.indexOf(needle[0], position + 1)) {
+		if (needle.every((byte, i) => haystack[position + i] == byte))
+			yield position;
+	}
+}
+
 // Script tables hold { u16 words, u16 0, u32 pointer }
 function findSizeTableEntry(flash: Uint8Array, offset: number): number | undefined {
 	const view = new DataView(flash.buffer, flash.byteOffset, flash.byteLength);
 	const pointer = new Uint8Array(4);
 	new DataView(pointer.buffer).setUint32(0, FLASH_BASE + offset, true);
-	const haystack = Buffer.from(flash.buffer, flash.byteOffset, flash.byteLength);
-	for (let position = haystack.indexOf(pointer); position >= 0; position = haystack.indexOf(pointer, position + 1)) {
+	for (const position of findBytes(flash, pointer)) {
 		if (position >= 4 && position % 4 == 0 && view.getUint16(position - 2, true) == 0)
 			return view.getUint16(position - 4, true);
 	}
@@ -126,16 +134,12 @@ function findSizeTableEntry(flash: Uint8Array, offset: number): number | undefin
 }
 
 export function findScripts(flash: Uint8Array): FoundScript[] {
-	const haystack = Buffer.from(flash.buffer, flash.byteOffset, flash.byteLength);
 	// The last two format words, ASICConf and FunConf, of every layout
 	const signatures = SCRIPT_FORMATS.flatMap((format) => format.formatWords.asicConf.map((asicConf) =>
 		({ values: [asicConf, format.formatWords.funConf], index: format.formatIndex + 2 })));
 	const offsets = new Set<number>();
 	for (const { values, index } of signatures) {
-		const signature = Buffer.alloc(4);
-		signature.writeUInt16LE(values[0], 0);
-		signature.writeUInt16LE(values[1], 2);
-		for (let position = haystack.indexOf(signature); position >= 0; position = haystack.indexOf(signature, position + 1)) {
+		for (const position of findBytes(flash, bytesFromWords(values))) {
 			const offset = position - index * 2;
 			if (offset >= 0 && offset % 2 == 0)
 				offsets.add(offset);

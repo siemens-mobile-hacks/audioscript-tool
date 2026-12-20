@@ -1,11 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { wordsFromBytes } from '#src/bytecode/words.js';
 
 const SCRIPTS_DIR = new URL('scripts/', import.meta.url);
 
 export interface SampleScript {
 	name: string;
-	words: Uint16Array;
+	data: Uint8Array;
 }
 
 export function loadSampleScripts(): SampleScript[] {
@@ -14,6 +13,6 @@ export function loadSampleScripts(): SampleScript[] {
 		.sort()
 		.map((file) => ({
 			name: file.replace(/\.bin$/, ''),
-			words: wordsFromBytes(readFileSync(new URL(file, SCRIPTS_DIR))),
+			data: new Uint8Array(readFileSync(new URL(file, SCRIPTS_DIR))),
 		}));
 }

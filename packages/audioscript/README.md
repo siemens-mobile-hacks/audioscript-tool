@@ -1,0 +1,33 @@
+# @sie-js/audioscript
+
+Decoder, encoder, assembler, C-like decompiler and compiler, and interpreter for the audio routing scripts of Siemens
+SGOLD and NewSGOLD phones (PMB8875 and PMB8876 firmware). See [the format](docs/FORMAT.md). The command line tool is
+[@sie-js/audioscript-tool](https://www.npmjs.com/package/@sie-js/audioscript-tool).
+
+```
+pnpm add @sie-js/audioscript
+```
+
+Script images are bytes: the firmware's 16-bit little-endian words.
+
+```ts
+import { readFileSync } from 'node:fs';
+import { compile, decodeScript, decompile, disassemble, encodeScript, findScripts, Interpreter } from '@sie-js/audioscript';
+
+const data = new Uint8Array(readFileSync('EL71.bin'));
+const script = decodeScript(data);
+
+// C-like source and assembly, both back to the same bytes
+const source = decompile(script);
+const bytes = encodeScript(compile(source));
+const listing = disassemble(script, { listing: true });
+
+// Run an entry point as the firmware does and trace every branch and command
+const interpreter = new Interpreter(data, { autoResume: true, trace: (event) => console.log(event) });
+interpreter.run('open', { selectors: { Action: 'PlaySpk', Volume: 15 } });
+
+// Scripts in a fullflash
+const scripts = findScripts(new Uint8Array(readFileSync('FF.bin')));
+```
+
+Compiler and assembler errors are `SourceError`s with a line and column.

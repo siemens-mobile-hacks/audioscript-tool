@@ -17,11 +17,11 @@ const PMB8875_HEADER = [
 	'.entry open, main', '.entry close, 0', '.entry volume, 0', '.entry word17, 0', '.entry word18, 0',
 ];
 
-function build(body: string[], header = PMB8876_HEADER): Uint16Array {
+function build(body: string[], header = PMB8876_HEADER): Uint8Array {
 	return encodeScript(assemble([...header, ...body].join('\n')));
 }
 
-function run(words: Uint16Array, selectors = {}, calibration?: number[], entry = 'open') {
+function run(words: Uint8Array, selectors = {}, calibration?: number[], entry = 'open') {
 	const events: TraceEvent[] = [];
 	const interpreter = new Interpreter(words, { autoResume: true, trace: (event) => events.push(event) });
 	const status = interpreter.run(entry, { selectors, calibration });
@@ -29,7 +29,7 @@ function run(words: Uint16Array, selectors = {}, calibration?: number[], entry =
 }
 
 describe('Interpreter', () => {
-	const samples = new Map(loadSampleScripts().map((sample) => [sample.name, sample.words]));
+	const samples = new Map(loadSampleScripts().map((sample) => [sample.name, sample.data]));
 	const media = { Format: 'PCM0', MMiOpt: 'StdHdsfre', WiredAcc: 'HsetSt', Volume: 15, SMVoice: 'Freq44',
 		SampleChn: 'Stereo', ASP: 'ASP_OFF' };
 

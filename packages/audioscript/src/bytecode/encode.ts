@@ -20,6 +20,7 @@ import {
 	BRANCH_ITEMS_MAX,
 	BRANCH_ITEMS_SHIFT,
 	BRANCH_LENGTH_MASK,
+	bytesFromWords,
 	WORD_ABSOLUTE,
 	WORD_COUNT_MASK,
 	WORD_OPCODE_SHIFT,
@@ -197,7 +198,8 @@ export function getHeaderWords({ format, header }: Pick<Script, 'format' | 'head
 	return words;
 }
 
-export function encodeScript(script: Script): Uint16Array {
+// The script image: 16-bit little-endian words
+export function encodeScript(script: Script): Uint8Array {
 	const addresses = getItemAddresses(script);
 	const context: EncodeContext = {
 		...createTemplateLookup(script.items),
@@ -226,5 +228,5 @@ export function encodeScript(script: Script): Uint16Array {
 	}
 	for (const word of words)
 		check(Number.isInteger(word) && word >= 0 && word <= 0xFFFF, `word ${word} out of range`);
-	return Uint16Array.from(words);
+	return bytesFromWords(words);
 }

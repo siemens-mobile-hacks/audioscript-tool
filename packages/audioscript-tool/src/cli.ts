@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs, ParseArgsConfig } from 'node:util';
-import { assemble } from '#src/asm/assemble.js';
-import { disassemble } from '#src/asm/disassemble.js';
-import { decodeScript } from '#src/bytecode/decode.js';
-import { encodeScript } from '#src/bytecode/encode.js';
-import { bytesFromWords, formatHex, wordsFromBytes } from '#src/bytecode/words.js';
-import { extractScript, findScripts, FoundScript } from '#src/fullflash.js';
-import { Interpreter, SelectorValues } from '#src/interpreter/Interpreter.js';
-import { formatTraceEvent } from '#src/interpreter/trace.js';
-import { compile } from '#src/lang/compile.js';
-import { decompile } from '#src/lang/decompile.js';
+import {
+	assemble,
+	compile,
+	decodeScript,
+	decompile,
+	disassemble,
+	encodeScript,
+	extractScript,
+	findScripts,
+	formatTraceEvent,
+	type FoundScript,
+	Interpreter,
+	type SelectorValues,
+} from '@sie-js/audioscript';
 
 const USAGE = `usage: audioscript-tool <command> [options]
 
@@ -49,6 +53,10 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 class UsageError extends Error {
 }
 
+function formatHex(value: number, digits = 4): string {
+	return `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`;
+}
+
 function parseNumber(text: string): number {
 	const value = Number(text);
 	if (!Number.isInteger(value))
@@ -71,9 +79,9 @@ function selectScript(flash: Uint8Array, values: Values): FoundScript {
 	return scripts[0];
 }
 
-function loadScript(path: string, values: Values): Uint16Array {
+function loadScript(path: string, values: Values): Uint8Array {
 	const data = readFileSync(path);
-	return wordsFromBytes(values.fullflash ? extractScript(data, selectScript(data, values)) : data);
+	return values.fullflash ? extractScript(data, selectScript(data, values)) : data;
 }
 
 function output(text: string | Uint8Array, values: Values, required = false): void {
@@ -154,7 +162,7 @@ function main(argv: string[]): number {
 			output(disassemble(decodeScript(loadScript(arg(0, 'script'), values)), { listing: values.listing }), values);
 			break;
 		case 'asm':
-			output(bytesFromWords(encodeScript(assemble(readFileSync(arg(0, 'input'), 'utf8')))), values, true);
+			output(encodeScript(assemble(readFileSync(arg(0, 'input'), 'utf8'))), values, true);
 			break;
 		case 'decompile': {
 			const script = decodeScript(loadScript(arg(0, 'script'), values));
@@ -162,12 +170,12 @@ function main(argv: string[]): number {
 			break;
 		}
 		case 'compile':
-			output(bytesFromWords(encodeScript(compile(readFileSync(arg(0, 'input'), 'utf8')))), values, true);
+			output(encodeScript(compile(readFileSync(arg(0, 'input'), 'utf8'))), values, true);
 			break;
 		case 'run': {
-			const words = loadScript(arg(0, 'script'), values);
+			const data = loadScript(arg(0, 'script'), values);
 			const lines: string[] = [];
-			const interpreter = new Interpreter(words, {
+			const interpreter = new Interpreter(data, {
 				autoResume: !values['no-resume'],
 				trace: (event) => {
 					const line = formatTraceEvent(interpreter.format, event);

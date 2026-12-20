@@ -7,6 +7,7 @@ import {
 	WORD_COUNT_MASK,
 	WORD_OPCODE_SHIFT,
 	WORD_PACKED,
+	wordsFromBytes,
 } from '#src/bytecode/words.js';
 import { getOpcodeName, Opcode } from '#src/format/opcodes.js';
 import {
@@ -92,7 +93,12 @@ export class Interpreter {
 	// The executor's argument buffer is reused between commands; DSetScal set 1 reads stale words of it
 	private readonly args = new Uint16Array(ARGS_MAX);
 
-	constructor(private readonly words: Uint16Array, private readonly options: InterpreterOptions = {}) {
+	private readonly words: Uint16Array;
+
+	// data: the script image, 16-bit little-endian words
+	constructor(data: Uint8Array, private readonly options: InterpreterOptions = {}) {
+		const words = wordsFromBytes(data);
+		this.words = words;
 		const format = options.format ?? detectScriptFormat(words);
 		if (format == null)
 			throw new Error('not an audio script');

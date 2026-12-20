@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { bytesFromWords } from '#src/bytecode/words.js';
 import { FLASH_BASE, findScripts } from '#src/fullflash.js';
 import { loadSampleScripts } from '#tests/samples.js';
 
 describe('fullflash', () => {
-	const samples = new Map(loadSampleScripts().map((sample) => [sample.name, bytesFromWords(sample.words)]));
+	const samples = new Map(loadSampleScripts().map((sample) => [sample.name, sample.data]));
 
 	function makeFlash(script: Uint8Array, withTable: boolean): Uint8Array {
 		const offset = 0x1002;

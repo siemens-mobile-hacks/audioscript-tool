@@ -142,7 +142,7 @@ void entry_open_1(void) {
 	});
 
 	it('keeps encodings C cannot express as data', () => {
-		const script = decodeScript(samples.find((sample) => sample.name == 'EL71')!.words);
+		const script = decodeScript(samples.find((sample) => sample.name == 'EL71')!.data);
 		const node = script.items.find((item) => item.kind == 'node' && item.branches[0].some((c) => c.kind == 'op'))!;
 		if (node.kind != 'node')
 			throw new Error('no node');
